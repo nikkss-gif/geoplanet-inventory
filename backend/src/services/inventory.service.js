@@ -477,7 +477,7 @@ export async function listItems(companyId, filters = {}) {
       ...(filters.itemType ? { itemType: filters.itemType } : {}),
       ...(filters.isActive !== undefined && filters.isActive !== ''
         ? { isActive: filters.isActive === 'true' || filters.isActive === true }
-        : {}),
+        : { isActive: true }),
       ...(filters.search
         ? {
             OR: [
@@ -654,14 +654,64 @@ export async function getStockBalances(companyId, filters = {}) {
   return prisma.stockBalance.findMany({
     where: {
       companyId,
+      item: { isActive: true },
       ...(filters.locationId ? { locationId: filters.locationId } : {}),
       ...(filters.itemId ? { itemId: filters.itemId } : {}),
     },
     include: {
-      item: { include: { category: true, unit: true } },
+      item: {
+        include: {
+          category: true,
+          unit: true,
+          issueLines: {
+            where: { status: 'ISSUED' },
+            include: {
+              issue: {
+                include: {
+                  employee: { select: { id: true, firstName: true, lastName: true, employeeCode: true } },
+                },
+              },
+            },
+          },
+        },
+      },
       location: true,
     },
     orderBy: [{ item: { name: 'asc' } }],
+  });
+}
+
+export async function updateStockBalanceLocation(companyId, balanceId, locationId) {
+  const bal = await prisma.stockBalance.findFirst({ where: { id: balanceId, companyId } });
+  if (!bal) throw new ApiError(404, 'Stock balance not found.');
+  const loc = await prisma.storeLocation.findFirst({ where: { id: locationId, companyId } });
+  if (!loc) throw new ApiError(404, 'Office not found.');
+
+  return prisma.$transaction(async (tx) => {
+    await tx.inventoryItem.update({
+      where: { id: bal.itemId },
+      data: { defaultLocationId: locationId },
+    });
+    const existingTarget = await tx.stockBalance.findFirst({
+      where: { itemId: bal.itemId, locationId },
+    });
+    if (existingTarget && existingTarget.id !== bal.id) {
+      const merged = await tx.stockBalance.update({
+        where: { id: existingTarget.id },
+        data: {
+          availableQty: Number(existingTarget.availableQty) + Number(bal.availableQty),
+          issuedQty: Number(existingTarget.issuedQty) + Number(bal.issuedQty),
+          damagedQty: Number(existingTarget.damagedQty) + Number(bal.damagedQty),
+          missingQty: Number(existingTarget.missingQty) + Number(bal.missingQty),
+        },
+      });
+      await tx.stockBalance.delete({ where: { id: bal.id } });
+      return merged;
+    }
+    return tx.stockBalance.update({
+      where: { id: bal.id },
+      data: { locationId },
+    });
   });
 }
 
@@ -1017,4 +1067,124 @@ export async function updateMaintenanceStatus(companyId, id, data) {
     },
     include: { item: true, location: true },
   });
+}
+
+
+export async function getItemDetails(companyId, itemId) {
+  const item = await prisma.inventoryItem.findFirst({
+    where: { id: itemId, companyId },
+    include: {
+      category: { select: { id: true, code: true, name: true } },
+      unit: { select: { id: true, code: true, name: true } },
+      defaultLocation: { select: { id: true, code: true, name: true } },
+      preferredSupplier: { select: { id: true, name: true } },
+      stockBalances: { include: { location: { select: { id: true, name: true } } } },
+      issueLines: {
+        include: {
+          issue: {
+            include: {
+              employee: {
+                select: { id: true, employeeCode: true, firstName: true, lastName: true, email: true, department: { select: { name: true } } },
+              },
+              location: { select: { id: true, name: true } },
+            },
+          },
+        },
+        orderBy: { issue: { issueDate: 'desc' } },
+      },
+      returns: {
+        include: {
+          employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+        },
+        orderBy: { returnDate: 'desc' },
+      },
+      maintenanceRecords: {
+        orderBy: { reportedAt: 'desc' },
+      },
+    },
+  });
+  if (!item) throw new ApiError(404, 'Inventory item not found.');
+
+  const activeIssueLine =
+    (item.issueLines || []).find(
+      (l) =>
+        (l.custodyStatus === 'ISSUED' || !l.custodyStatus) &&
+        Number(l.issuedQty || 0) - Number(l.returnedQty || 0) > 0
+    ) ||
+    (item.issueLines || []).find(
+      (l) => Number(l.issuedQty || 0) - Number(l.returnedQty || 0) > 0
+    ) ||
+    null;
+  const availableQty = (item.stockBalances || []).reduce((s, b) => s + Number(b.availableQty || 0), 0);
+
+  return {
+    ...item,
+    availableQty,
+    allocationHistory: item.issueLines || [],
+    currentAssignment: activeIssueLine
+      ? {
+          issueId: activeIssueLine.issueId,
+          issueNo: activeIssueLine.issue?.issueNo,
+          issueDate: activeIssueLine.issue?.issueDate,
+          expectedReturnDate: activeIssueLine.expectedReturnDate,
+          purpose: activeIssueLine.issue?.purpose,
+          employee: activeIssueLine.issue?.employee,
+        }
+      : null,
+  };
+}
+
+export async function getCategoryDetails(companyId, categoryId) {
+  const category = await prisma.itemCategory.findFirst({
+    where: { id: categoryId, companyId },
+    include: {
+      items: {
+        where: { isActive: true },
+        include: {
+          unit: { select: { code: true, name: true } },
+          defaultLocation: { select: { id: true, name: true } },
+          stockBalances: { select: { availableQty: true } },
+          issueLines: {
+            where: { status: 'ISSUED' },
+            include: {
+              issue: {
+                include: {
+                  employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+                },
+              },
+            },
+          },
+          maintenanceRecords: {
+            where: { repairStatus: { in: ['REPORTED', 'UNDER_INSPECTION', 'IN_REPAIR'] } },
+            select: { id: true, repairStatus: true },
+          },
+        },
+        orderBy: { name: 'asc' },
+      },
+    },
+  });
+  if (!category) throw new ApiError(404, 'Category not found.');
+
+  const items = (category.items || []).map((it) => {
+    const availableQty = (it.stockBalances || []).reduce((s, b) => s + Number(b.availableQty || 0), 0);
+    const activeLine = (it.issueLines || []).find((l) => Number(l.issuedQty || 0) - Number(l.returnedQty || 0) > 0) || null;
+    return {
+      ...it,
+      availableQty,
+      assignedTo: activeLine?.issue?.employee || null,
+      issueNo: activeLine?.issue?.issueNo || null,
+      underMaintenance: (it.maintenanceRecords || []).length > 0,
+    };
+  });
+
+  return {
+    category: { id: category.id, code: category.code, name: category.name, description: category.description },
+    summary: {
+      totalItems: items.length,
+      availableItems: items.filter((i) => i.availableQty > 0).length,
+      assignedItems: items.filter((i) => Boolean(i.assignedTo)).length,
+      underMaintenanceItems: items.filter((i) => i.underMaintenance).length,
+    },
+    items,
+  };
 }

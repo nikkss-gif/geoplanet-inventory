@@ -34,6 +34,7 @@ router.get('/dashboard', authorizeSystemRoles(...MGMT_ROLES), invCtrl.getDashboa
 
 // Catalogue, Categories, Units, Locations, Suppliers (Viewable by all internal users for browsing & requesting)
 router.get('/categories', invCtrl.listCategories);
+router.get('/categories/:id/details', authorizeSystemRoles(...MGMT_ROLES), invCtrl.getCategoryDetails);
 router.post('/categories', authorizeSystemRoles(...STOCK_ROLES), invCtrl.createCategory);
 router.put('/categories/:id', authorizeSystemRoles(...STOCK_ROLES), invCtrl.updateCategory);
 router.delete('/categories/:id', authorizeSystemRoles('SUPER_ADMIN', 'COMPANY_ADMIN', 'INVENTORY_MANAGER'), invCtrl.deleteCategory);
@@ -50,6 +51,7 @@ router.post('/suppliers', authorizeSystemRoles('SUPER_ADMIN', 'COMPANY_ADMIN', '
 router.put('/suppliers/:id', authorizeSystemRoles('SUPER_ADMIN', 'COMPANY_ADMIN', 'PURCHASE_MANAGER', 'INVENTORY_MANAGER'), invCtrl.updateSupplier);
 
 router.get('/items', invCtrl.listItems);
+router.get('/items/:id/details', authorizeSystemRoles(...MGMT_ROLES), invCtrl.getItemDetails);
 router.post('/items', authorizeSystemRoles(...STOCK_ROLES, 'PURCHASE_MANAGER'), invCtrl.createItem);
 router.put('/items/:id', authorizeSystemRoles(...STOCK_ROLES, 'PURCHASE_MANAGER'), invCtrl.updateItem);
 router.delete('/items/:id', authorizeSystemRoles(...STOCK_ROLES, 'INVENTORY_MANAGER'), invCtrl.deleteItem);
@@ -74,6 +76,8 @@ router.patch('/requests/:id/review', authorizeSystemRoles(...APPROVE_ROLES), inv
 router.get('/issues', invCtrl.listIssues);
 router.post('/issues', authorizeSystemRoles(...STOCK_ROLES), invCtrl.issueMaterial);
 router.patch('/issues/:id/acknowledge', invCtrl.acknowledgeIssue);
+router.patch('/issues/lines/:lineId', authorizeSystemRoles(...STOCK_ROLES, 'INVENTORY_MANAGER'), invCtrl.updateIssuedLine);
+router.patch('/stock/balances/:id/location', authorizeSystemRoles(...STOCK_ROLES, 'INVENTORY_MANAGER'), invCtrl.updateStockBalanceLocation);
 
 router.get('/returns', invCtrl.listReturns);
 router.post('/returns', authorizeSystemRoles(...STOCK_ROLES), invCtrl.processReturn);
@@ -123,5 +127,11 @@ router.get('/invoices', authorizeSystemRoles(...MGMT_ROLES), invCtrl.listInvoice
 router.post('/invoices/upload', authorizeSystemRoles(...STOCK_ROLES, ...PROC_ROLES), invoiceUpload.single('file'), invCtrl.uploadInvoiceFile);
 router.post('/invoices', authorizeSystemRoles(...STOCK_ROLES, ...PROC_ROLES), invCtrl.saveInvoiceStatus);
 router.get('/invoices/:id/download', authorizeSystemRoles(...MGMT_ROLES), invCtrl.downloadInvoice);
+
+// Low Stock Alert Settings (Admin Controlled)
+router.get('/low-stock/settings', authorizeSystemRoles(...MGMT_ROLES), invCtrl.getLowStockOverview);
+router.patch('/low-stock/categories/:id', authorizeSystemRoles('SUPER_ADMIN', 'COMPANY_ADMIN', 'INVENTORY_MANAGER'), invCtrl.updateCategoryLowStock);
+router.patch('/low-stock/items/:id', authorizeSystemRoles('SUPER_ADMIN', 'COMPANY_ADMIN', 'INVENTORY_MANAGER'), invCtrl.updateItemLowStock);
+router.post('/low-stock/sync', authorizeSystemRoles('SUPER_ADMIN', 'COMPANY_ADMIN', 'INVENTORY_MANAGER'), invCtrl.syncLowStockAlerts);
 
 export default router;

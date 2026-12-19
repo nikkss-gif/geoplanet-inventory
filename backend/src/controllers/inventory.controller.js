@@ -1,5 +1,6 @@
 import { asyncHandler } from '../utils/asyncHandler.js';
 import * as invService from '../services/inventory.service.js';
+import * as lowStockService from '../services/lowStock.service.js';
 import * as custodyService from '../services/custody.service.js';
 import * as procService from '../services/procurement.service.js';
 import * as reportService from '../services/inventoryReport.service.js';
@@ -305,4 +306,45 @@ export const downloadInvoice = asyncHandler(async (req, res) => {
   res.setHeader('Content-Type', rec.mimeType || 'application/octet-stream');
   res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(rec.fileName || 'invoice')}"`);
   res.sendFile(rec.filePath);
+});
+
+
+export const getItemDetails = asyncHandler(async (req, res) => {
+  const data = await invService.getItemDetails(req.companyId, req.params.id);
+  res.json({ success: true, data });
+});
+
+export const getCategoryDetails = asyncHandler(async (req, res) => {
+  const data = await invService.getCategoryDetails(req.companyId, req.params.id);
+  res.json({ success: true, data });
+});
+
+export const getLowStockOverview = asyncHandler(async (req, res) => {
+  const data = await lowStockService.getLowStockOverview(req.companyId);
+  res.json({ success: true, data });
+});
+
+export const updateCategoryLowStock = asyncHandler(async (req, res) => {
+  const data = await lowStockService.updateCategoryLowStock(req.companyId, req.params.id, req.body);
+  res.json({ success: true, data });
+});
+
+export const updateItemLowStock = asyncHandler(async (req, res) => {
+  const data = await lowStockService.updateItemLowStock(req.companyId, req.params.id, req.body);
+  res.json({ success: true, data });
+});
+
+export const syncLowStockAlerts = asyncHandler(async (req, res) => {
+  const data = await lowStockService.syncLowStockNotifications(req.companyId);
+  res.json({ success: true, data });
+});
+
+export const updateIssuedLine = asyncHandler(async (req, res) => {
+  const data = await custodyService.updateIssuedLine(req.companyId, req.params.lineId, req.body);
+  res.json({ success: true, data });
+});
+
+export const updateStockBalanceLocation = asyncHandler(async (req, res) => {
+  const data = await invService.updateStockBalanceLocation(req.companyId, req.params.id, req.body.locationId);
+  res.json({ success: true, data });
 });

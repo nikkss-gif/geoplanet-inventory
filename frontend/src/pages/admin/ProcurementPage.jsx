@@ -183,8 +183,7 @@ export function ProcurementPage() {
           <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search purchases..." className="pl-10" />
         </div>
-        <div className="w-36"><Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} title="From Date" /></div>
-        <div className="w-36"><Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} title="To Date" /></div>
+        <div className="w-full sm:w-40"><Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} title="Date" /></div>
         {(search || dateFrom || dateTo) && (
           <Button size="sm" variant="ghost" onClick={() => { setSearch(''); setDateFrom(''); setDateTo(''); }}>
             <RotateCcw className="h-3.5 w-3.5" /> Reset

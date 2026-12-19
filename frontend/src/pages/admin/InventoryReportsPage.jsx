@@ -13,16 +13,16 @@ import { Select } from '@/components/ui/select';
 import { formatCurrency } from '@/utils/formatters';
 
 const REPORT_TYPES = [
-  { value: 'available_inventory', label: 'Total Available Inventory' },
-  { value: 'item_stock', label: 'Item-wise Stock' },
-  { value: 'stock_ledger', label: 'Stock Ledger' },
-  { value: 'employee_issued', label: 'Asset Allocations' },
+  { value: 'available_inventory', label: 'Available Stock' },
+  { value: 'item_stock', label: 'Item Stock' },
+  { value: 'stock_ledger', label: 'Stock History' },
+  { value: 'employee_issued', label: 'Assigned to Staff' },
   { value: 'pending_returns', label: 'Pending Returns' },
-  { value: 'return_history', label: 'Return History' },
-  { value: 'project_consumption', label: 'Project Consumption' },
-  { value: 'purchase_register', label: 'Purchase Register' },
-  { value: 'monthly_expenditure', label: 'Monthly Expenditure' },
-  { value: 'supplier_history', label: 'Vendor Purchase History' },
+  { value: 'return_history', label: 'Returned Items' },
+  { value: 'project_consumption', label: 'Project Usage' },
+  { value: 'purchase_register', label: 'All Purchases' },
+  { value: 'monthly_expenditure', label: 'Monthly Spending' },
+  { value: 'supplier_history', label: 'Supplier Purchases' },
   { value: 'goods_receipt', label: 'Goods Receipt Report' },
   { value: 'damaged_lost', label: 'Damaged & Lost Items' },
   { value: 'maintenance_report', label: 'Maintenance & Repair Report' },
@@ -42,6 +42,8 @@ export function InventoryReportsPage() {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
+  const [itemFilter, setItemFilter] = useState('');
+  const [employeeFilter, setEmployeeFilter] = useState('');
   const [sortCol, setSortCol] = useState('');
   const [sortDir, setSortDir] = useState('asc');
   const [page, setPage] = useState(1);
@@ -64,6 +66,8 @@ export function InventoryReportsPage() {
   useEffect(() => {
     setCategoryFilter('');
     setTypeFilter('');
+    setItemFilter('');
+    setEmployeeFilter('');
     setSortCol('');
     setPage(1);
     load();
@@ -84,13 +88,17 @@ export function InventoryReportsPage() {
   const hasType = headers.includes('Type');
   const categoryOptions = hasCategory ? Array.from(new Set(rows.map((r) => r.Category).filter(Boolean))).sort() : [];
   const typeOptions = hasType ? Array.from(new Set(rows.map((r) => r.Type).filter(Boolean))).sort() : [];
+  const itemOptions = Array.from(new Set(rows.map((r) => r.Item).filter(Boolean))).sort();
+  const employeeOptions = Array.from(new Set(rows.map((r) => r.Employee).filter(Boolean))).sort();
 
   const filteredRows = rows.filter((r) => {
     const q = search.trim().toLowerCase();
     const okQ = !q || Object.values(r).some((val) => String(val ?? '').toLowerCase().includes(q));
     const okCat = !categoryFilter || r.Category === categoryFilter;
     const okType = !typeFilter || r.Type === typeFilter;
-    return okQ && okCat && okType;
+    const okItem = !itemFilter || r.Item === itemFilter;
+    const okEmp = !employeeFilter || r.Employee === employeeFilter;
+    return okQ && okCat && okType && okItem && okEmp;
   });
 
   const sortedRows = sortCol
@@ -146,10 +154,22 @@ export function InventoryReportsPage() {
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Search reports..." className="pl-10" />
         </div>
-        {hasCategory && (
-          <Select value={categoryFilter} onChange={(e) => { setCategoryFilter(e.target.value); setPage(1); }} className="w-full sm:w-44">
+        {categoryOptions.length > 0 && (
+          <Select value={categoryFilter} onChange={(e) => { setCategoryFilter(e.target.value); setPage(1); }} className="w-full sm:w-40">
             <option value="">All Categories</option>
             {categoryOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+          </Select>
+        )}
+        {itemOptions.length > 0 && (
+          <Select value={itemFilter} onChange={(e) => { setItemFilter(e.target.value); setPage(1); }} className="w-full sm:w-44">
+            <option value="">All Items</option>
+            {itemOptions.map((i) => <option key={i} value={i}>{i}</option>)}
+          </Select>
+        )}
+        {employeeOptions.length > 0 && (
+          <Select value={employeeFilter} onChange={(e) => { setEmployeeFilter(e.target.value); setPage(1); }} className="w-full sm:w-44">
+            <option value="">All Employees</option>
+            {employeeOptions.map((emp) => <option key={emp} value={emp}>{emp}</option>)}
           </Select>
         )}
         {hasType && (
@@ -158,10 +178,9 @@ export function InventoryReportsPage() {
             {typeOptions.map((t) => <option key={t} value={t}>{t}</option>)}
           </Select>
         )}
-        <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="w-40" title="From Date" />
-        <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="w-40" title="To Date" />
-        {(search || categoryFilter || typeFilter || dateFrom || dateTo) && (
-          <Button size="sm" variant="outline" onClick={() => { setSearch(''); setCategoryFilter(''); setTypeFilter(''); setDateFrom(''); setDateTo(''); setPage(1); }}>Reset</Button>
+        <Input type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setDateTo(''); setPage(1); }} className="w-full sm:w-40" title="Date" />
+        {(search || categoryFilter || itemFilter || employeeFilter || typeFilter || dateFrom || dateTo) && (
+          <Button size="sm" variant="outline" onClick={() => { setSearch(''); setCategoryFilter(''); setItemFilter(''); setEmployeeFilter(''); setTypeFilter(''); setDateFrom(''); setDateTo(''); setPage(1); }}>Reset</Button>
         )}
       </div>
 

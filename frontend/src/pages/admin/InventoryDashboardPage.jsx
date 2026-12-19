@@ -1,34 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import {
-  Package,
-  Layers,
-  IndianRupee,
-  ArrowLeftRight,
-  AlertTriangle,
-  ClipboardList,
-  ShoppingCart,
-  Clock,
-  TrendingUp,
-  Plus,
-} from 'lucide-react';
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  AreaChart,
-  Area,
-  PieChart,
-  Pie,
-  Cell,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-} from 'recharts';
+import { Link, useNavigate } from 'react-router-dom';
+import { Package, Users, Wrench, AlertTriangle, Plus } from 'lucide-react';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { inventoryApi } from '@/api/services';
-import { useCompany } from '@/contexts/CompanyContext';
 import { useToast } from '@/contexts/ToastContext';
 import { DashboardSkeleton } from '@/components/shared/Skeletons';
 import { ErrorState } from '@/components/shared/ErrorState';
@@ -37,33 +11,33 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import { formatCurrency, formatDate } from '@/utils/formatters';
-
-const GREEN_PALETTE = ['#0C7C49', '#2E9B68', '#52B383', '#7CC6A1', '#A8DAC0', '#D0ECE0'];
 
 export function InventoryDashboardPage() {
-  const { company, currency } = useCompany();
   const { toast } = useToast();
+  const navigate = useNavigate();
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [filters, setFilters] = useState({ projectId: '', categoryId: '', locationId: '', dateFrom: '', dateTo: '' });
+  const [filters, setFilters] = useState({ categoryId: '', itemId: '', dateFrom: '', dateTo: '' });
   const [categories, setCategories] = useState([]);
-  const [locations, setLocations] = useState([]);
+  const [items, setItems] = useState([]);
+  const [lowStockSummary, setLowStockSummary] = useState({ lowStockCount: 0, outOfStockCount: 0 });
 
   const load = async (activeFilters = filters) => {
     setLoading(true);
     setError('');
     try {
-      const [dash, cats, locs] = await Promise.all([
+      const [dash, cats, its, lsRes] = await Promise.all([
         inventoryApi.dashboard(activeFilters),
         inventoryApi.listCategories(),
-        inventoryApi.listLocations(),
+        inventoryApi.listItems({ limit: 500 }).catch(() => []),
+        inventoryApi.getLowStockSettings().catch(() => null),
       ]);
       setData(dash);
       setCategories(cats || []);
-      setLocations(locs || []);
+      setItems(its || []);
+      setLowStockSummary(lsRes?.summary || { lowStockCount: 0, outOfStockCount: 0 });
     } catch (err) {
       setError(err.message || 'Failed to load inventory dashboard.');
       toast({ title: 'Dashboard error', description: err.message, variant: 'error' });
@@ -80,37 +54,36 @@ export function InventoryDashboardPage() {
   if (error) return <ErrorState message={error} onRetry={() => load()} />;
   if (!data) return null;
 
-  const { kpis, charts, tables, meta } = data;
+  const kpis = data.kpis || {};
+  const categoryMap = {};
+  (items || []).forEach((it) => {
+    const cname = it.category?.name || 'Other';
+    if (!categoryMap[cname]) categoryMap[cname] = { id: it.category?.id || it.categoryId || '', value: 0 };
+    categoryMap[cname].value += Number(it.availableQty || 0);
+  });
+  const categoryStock = Object.entries(categoryMap).map(([name, info]) => ({ name, id: info.id, value: info.value }));
+  const lowStockItems = data.tables?.lowStockAlerts || [];
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight text-foreground">
-              Inventory Dashboard
-            </h1>
-          </div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Overview of stock, purchases, and allocations.
-          </p>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Inventory Dashboard</h1>
+          <p className="text-sm text-muted-foreground">Live overview of company assets, staff assignments, and repairs.</p>
         </div>
-
-        <Button size="sm" asChild className="self-start sm:self-auto shrink-0">
-          <Link to="/admin/items">
-            <Plus className="h-3.5 w-3.5" />
-            Add Item
-          </Link>
+        <Button size="sm" onClick={() => navigate('/admin/items?add=1')}>
+          <Plus className="h-4 w-4" />
+          Add Item
         </Button>
       </div>
 
-      {/* Working Filters */}
-      <Card className="p-4 space-y-3">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div>
-            <p className="mb-1 px-1 text-[11px] font-medium text-muted-foreground">Category</p>
+      {/* Essential Filters */}
+      <Card className="p-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 items-end">
+          <div className="min-w-0">
+            <label className="text-[11px] font-medium text-muted-foreground mb-1.5 block">Category</label>
             <Select
+              className="h-10 w-full"
               value={filters.categoryId}
               onChange={(e) => {
                 const next = { ...filters, categoryId: e.target.value };
@@ -124,9 +97,27 @@ export function InventoryDashboardPage() {
               ))}
             </Select>
           </div>
-          <div>
-            <p className="mb-1 px-1 text-[11px] font-medium text-muted-foreground">From Date</p>
+          <div className="min-w-0">
+            <label className="text-[11px] font-medium text-muted-foreground mb-1.5 block">Item</label>
+            <Select
+              className="h-10 w-full"
+              value={filters.itemId}
+              onChange={(e) => {
+                const next = { ...filters, itemId: e.target.value };
+                setFilters(next);
+                load(next);
+              }}
+            >
+              <option value="">All Items</option>
+              {items.map((it) => (
+                <option key={it.id} value={it.id}>{it.name}</option>
+              ))}
+            </Select>
+          </div>
+          <div className="min-w-0">
+            <label className="text-[11px] font-medium text-muted-foreground mb-1.5 block">From Date</label>
             <Input
+              className="h-10 w-full"
               type="date"
               value={filters.dateFrom}
               onChange={(e) => {
@@ -136,9 +127,10 @@ export function InventoryDashboardPage() {
               }}
             />
           </div>
-          <div>
-            <p className="mb-1 px-1 text-[11px] font-medium text-muted-foreground">To Date</p>
+          <div className="min-w-0">
+            <label className="text-[11px] font-medium text-muted-foreground mb-1.5 block">To Date</label>
             <Input
+              className="h-10 w-full"
               type="date"
               value={filters.dateTo}
               onChange={(e) => {
@@ -149,13 +141,13 @@ export function InventoryDashboardPage() {
             />
           </div>
         </div>
-        {(filters.categoryId || filters.locationId || filters.dateFrom || filters.dateTo) && (
-          <div className="flex justify-end">
+        {(filters.categoryId || filters.itemId || filters.dateFrom || filters.dateTo) && (
+          <div className="mt-3 flex justify-end">
             <Button
               size="sm"
-              variant="outline"
+              variant="ghost"
               onClick={() => {
-                const cleared = { projectId: '', categoryId: '', locationId: '', dateFrom: '', dateTo: '' };
+                const cleared = { categoryId: '', itemId: '', dateFrom: '', dateTo: '' };
                 setFilters(cleared);
                 load(cleared);
               }}
@@ -166,173 +158,89 @@ export function InventoryDashboardPage() {
         )}
       </Card>
 
-      {/* Primary KPI Bento Grid */}
+      {/* 4 Essential KPIs */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Link to="/admin/items" className="col-span-1 sm:col-span-2 block">
-          <Card className="h-full p-4 bg-gradient-to-br from-[#0D8A50] via-[#0B7745] to-[#064E2D] text-white animate-card-in stagger-1 hover-lift cursor-pointer">
-            <div className="flex items-center justify-between text-xs text-emerald-100">
-              <span className="font-semibold uppercase tracking-wider">Total Stock Valuation</span>
-              <IndianRupee className="h-4 w-4" />
+        <Link to="/admin/items" className="block">
+          <Card className="p-5 hover-lift bg-[#0C7C49] text-white border-[#0C7C49]">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium uppercase tracking-wider text-emerald-100">Total Items</p>
+              <Package className="h-4 w-4 text-emerald-100" />
             </div>
-            <p className="mt-2 text-3xl font-bold tabular-nums">{formatCurrency(kpis.totalStockValue, currency)}</p>
-            <div className="mt-3 flex items-center gap-4 text-xs text-emerald-100 border-t border-white/15 pt-2.5">
-              <span>Active Items: <strong className="text-white">{kpis.totalActiveItems}</strong></span>
-              <span>Available Units: <strong className="text-white">{kpis.totalAvailableStock}</strong></span>
-            </div>
+            <p className="mt-2 text-3xl font-bold tabular-nums">{kpis.totalActiveItems ?? 0}</p>
+            <p className="mt-2 text-xs text-emerald-100">Available in store: <strong>{kpis.totalAvailableStock ?? 0}</strong></p>
           </Card>
         </Link>
 
-        <Link to="/admin/allocations" className="block">
-          <Card className="h-full p-4 animate-card-in stagger-2 hover-lift cursor-pointer">
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>Assigned &amp; Damaged</span>
-              <ArrowLeftRight className="h-4 w-4 text-[#0C7C49]" />
+        <Link to="/admin/employees" className="block">
+          <Card className="p-5 hover-lift">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-muted-foreground">Items Assigned</p>
+              <Users className="h-4 w-4 text-[#0C7C49]" />
             </div>
-            <p className="mt-2 text-2xl font-bold tabular-nums text-foreground">
-              {kpis.currentlyIssuedItems} <span className="text-sm font-normal text-rose-500">/ {kpis.damagedItems ?? 0} dmg</span>
-            </p>
-            <p className="mt-1 text-[11px] text-muted-foreground">{kpis.itemsUnderMaintenance ?? 0} in maintenance · {kpis.totalVendors ?? 0} vendors</p>
+            <p className="mt-2 text-3xl font-bold tabular-nums text-foreground">{kpis.currentlyIssuedItems ?? 0}</p>
+            <p className="mt-2 text-xs text-muted-foreground">Units currently with staff</p>
           </Card>
         </Link>
 
-        <Link to="/admin/stock" className="block">
-          <Card className="h-full p-4 animate-card-in stagger-3 hover-lift cursor-pointer">
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>Low / Out of Stock</span>
-              <AlertTriangle className="h-4 w-4 text-amber-500" />
+        <Link to="/admin/maintenance" className="block">
+          <Card className="p-5 hover-lift">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-muted-foreground">Under Repair / Damaged</p>
+              <Wrench className="h-4 w-4 text-amber-600" />
             </div>
-            <p className="mt-2 text-2xl font-bold tabular-nums text-foreground">
-              {kpis.lowStockItems} <span className="text-sm font-normal text-rose-500">/ {kpis.outOfStockItems} out</span>
-            </p>
-            <p className="mt-1 text-[11px] text-muted-foreground">Needs reorder attention</p>
+            <p className="mt-2 text-3xl font-bold tabular-nums text-amber-600">{kpis.itemsUnderMaintenance ?? 0}</p>
+            <p className="mt-2 text-xs text-muted-foreground">Damaged units: {kpis.damagedItems ?? 0}</p>
           </Card>
         </Link>
 
+        <Link to="/admin/low-stock" className="block">
+          <Card className="p-5 hover-lift">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-muted-foreground">Low / Out of Stock</p>
+              <AlertTriangle className="h-4 w-4 text-rose-600" />
+            </div>
+            <p className="mt-2 text-3xl font-bold tabular-nums text-rose-600">{lowStockSummary.lowStockCount ?? 0}</p>
+            <p className="mt-2 text-xs text-muted-foreground">Out of stock: {lowStockSummary.outOfStockCount ?? 0}</p>
+          </Card>
+        </Link>
       </div>
 
-      {/* Charts Row 1 */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      {/* Category Stock Chart */}
+      <div className="grid grid-cols-1 gap-4">
         <Card className="p-5">
-          <div className="flex items-center justify-between mb-3">
+          <div className="mb-3 flex items-center justify-between">
             <div>
-              <h3 className="text-sm font-semibold text-foreground">Stock In vs Stock Out</h3>
-              <p className="text-xs text-muted-foreground">Last 6 months</p>
+              <h3 className="text-sm font-semibold text-foreground">Available Stock by Category</h3>
+                <p className="text-xs text-muted-foreground">Units currently available in store · Click any bar to view items</p>
             </div>
-            <Layers className="h-4 w-4 text-[#0C7C49]" />
+            <Link to="/admin/categories" className="text-xs font-semibold text-[#0C7C49] hover:underline">
+              View categories →
+            </Link>
           </div>
           <div className="h-[240px]">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={charts.monthlyStockInOut}>
+              <BarChart data={categoryStock || []}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E5E9E6" vertical={false} />
-                <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#6B7280' }} axisLine={false} tickLine={false} />
-                <YAxis width={36} tick={{ fontSize: 11, fill: '#6B7280' }} axisLine={false} tickLine={false} />
-                <Tooltip cursor={{ fill: 'rgba(12, 124, 73, 0.08)' }} contentStyle={{ borderRadius: '12px', border: '1px solid #E5E9E6', boxShadow: '0 4px 16px rgba(0,0,0,0.08)', fontSize: '12px' }} />
-                <Legend wrapperStyle={{ fontSize: '11px' }} />
-                <Bar dataKey="stockIn" name="Stock In" fill="#0C7C49" radius={[10, 10, 10, 10]} maxBarSize={26} />
-                <Bar dataKey="stockOut" name="Stock Out" fill="#94B9A6" radius={[10, 10, 10, 10]} maxBarSize={26} />
+                <XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} axisLine={false} tickLine={false} tickFormatter={(v) => (v && v.length > 13 ? v.replace(' Equipment', '') : v)} />
+                <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} allowDecimals={false} />
+                <Tooltip cursor={{ fill: 'rgba(12, 124, 73, 0.08)' }} />
+                <Bar
+                  dataKey="value"
+                  name="Available Units"
+                  fill="#0C7C49"
+                  radius={[10, 10, 10, 10]}
+                  maxBarSize={36}
+                  cursor="pointer"
+                  onClick={(barData) => {
+                    if (barData?.id) navigate(`/admin/categories/${barData.id}`);
+                    else navigate('/admin/categories');
+                  }}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </Card>
 
-        <Card className="p-5">
-          <div className="flex items-center justify-between mb-3">
-            <div>
-              <h3 className="text-sm font-semibold text-foreground">Monthly Purchase Expenditure ({currency})</h3>
-              <p className="text-xs text-muted-foreground">Accepted Goods Receipts expenditure trend</p>
-            </div>
-            <TrendingUp className="h-4 w-4 text-[#0C7C49]" />
-          </div>
-          <div className="h-[240px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={charts.monthlyExpenditure}>
-                <defs>
-                  <linearGradient id="invSpendGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#0C7C49" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#0C7C49" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E5E9E6" vertical={false} />
-                <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#6B7280' }} axisLine={false} tickLine={false} />
-                <YAxis width={36} tick={{ fontSize: 11, fill: '#6B7280' }} axisLine={false} tickLine={false} />
-                <Tooltip formatter={(v) => [formatCurrency(v, currency), 'Expenditure']} />
-                <Area type="monotone" dataKey="expenditure" stroke="#0C7C49" strokeWidth={2.5} fill="url(#invSpendGrad)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
-      </div>
-
-      {/* Charts Row 2: Category Distribution + Low Stock */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card className="p-5 flex flex-col">
-          <div>
-            <h3 className="text-sm font-semibold text-foreground">Stock by Category</h3>
-            <p className="text-xs text-muted-foreground mb-2">Available units</p>
-          </div>
-          {charts.categoryDistribution.length === 0 ? (
-            <p className="text-xs text-muted-foreground py-12 text-center">No categorized stock yet.</p>
-          ) : (() => {
-            const sorted = [...charts.categoryDistribution].sort((a, b) => b.value - a.value);
-            const topCats = sorted.slice(0, 5);
-            const otherSum = sorted.slice(5).reduce((s, c) => s + c.value, 0);
-            const donutData = otherSum > 0 ? [...topCats, { name: 'Other Categories', value: otherSum }] : topCats;
-            return (
-              <div className="my-auto grid grid-cols-1 sm:grid-cols-2 items-center gap-3 pt-2">
-                <div className="h-[190px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie data={donutData} dataKey="value" nameKey="name" innerRadius={44} outerRadius={72} paddingAngle={3}>
-                        {donutData.map((entry, idx) => (
-                          <Cell key={entry.name} fill={GREEN_PALETTE[idx % GREEN_PALETTE.length]} />
-                        ))}
-                      </Pie>
-                      <Tooltip />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-                <div className="space-y-1.5 text-xs">
-                  {donutData.map((entry, idx) => (
-                    <div key={entry.name} className="flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-1.5 min-w-0">
-                        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: GREEN_PALETTE[idx % GREEN_PALETTE.length] }} />
-                        <span className="truncate text-muted-foreground">{entry.name}</span>
-                      </span>
-                      <span className="font-semibold text-foreground tabular-nums">{entry.value}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            );
-          })()}
-        </Card>
-
-        <Card className="p-5">
-          <div className="flex items-center justify-between mb-1">
-            <h3 className="text-sm font-semibold text-foreground">Low Stock &amp; Reorder Alerts</h3>
-            <Link to="/admin/stock" className="text-xs font-semibold text-[#0C7C49] hover:underline">
-              View all →
-            </Link>
-          </div>
-          <p className="text-xs text-muted-foreground mb-2">Items at or below reorder threshold</p>
-          {tables.lowStockAlerts.length === 0 ? (
-            <p className="text-xs text-muted-foreground py-12 text-center">All items are adequately stocked.</p>
-          ) : (
-            <div className="space-y-2 mt-3">
-              {tables.lowStockAlerts.slice(0, 4).map((item) => (
-                <div key={item.id} className="flex items-center justify-between rounded-xl border border-border/60 px-3 py-2 text-xs">
-                  <div className="min-w-0 pr-2">
-                    <p className="font-semibold truncate">{item.name}</p>
-                    <p className="text-[11px] text-muted-foreground">{item.sku}</p>
-                  </div>
-                  <Badge variant="outline" className={`shrink-0 ${item.alertType === 'OUT_OF_STOCK' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>
-                    {item.availableQty} left
-                  </Badge>
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
       </div>
     </div>
   );

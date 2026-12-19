@@ -387,3 +387,66 @@ html.theme-switching *::after {
 .geo-pw-slingshot {
   animation: geo-slingshot-pulse 360ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
+
+/* Global natural smooth scrolling & refined scrollbars across all pages and modules */
+html,
+body {
+  -webkit-overflow-scrolling: touch;
+  overflow-x: hidden;
+}
+
+.overflow-auto,
+.overflow-y-auto,
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(12, 124, 73, 0.35) transparent;
+}
+
+.overflow-auto::-webkit-scrollbar,
+.overflow-y-auto::-webkit-scrollbar,
+.overflow-x-auto::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.overflow-auto::-webkit-scrollbar-track,
+.overflow-y-auto::-webkit-scrollbar-track,
+.overflow-x-auto::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.overflow-auto::-webkit-scrollbar-thumb,
+.overflow-y-auto::-webkit-scrollbar-thumb,
+.overflow-x-auto::-webkit-scrollbar-thumb {
+  background-color: rgba(12, 124, 73, 0.3);
+  border-radius: 9999px;
+}
+
+.overflow-auto::-webkit-scrollbar-thumb:hover,
+.overflow-y-auto::-webkit-scrollbar-thumb:hover,
+.overflow-x-auto::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(12, 124, 73, 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html,
+  body,
+  .overflow-auto,
+  .overflow-y-auto,
+  .overflow-x-auto {
+    scroll-behavior: auto;
+  }
+}
+
+/* Hide up/down spinner controls on all number inputs */
+input[type='number']::-webkit-outer-spin-button,
+input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}

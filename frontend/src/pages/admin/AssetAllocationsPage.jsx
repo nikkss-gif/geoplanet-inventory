@@ -158,8 +158,7 @@ export function AssetAllocationsPage() {
           <option value="PARTIALLY_RETURNED">Partially Returned</option>
           <option value="RETURNED">Returned</option>
         </Select>
-        <div className="w-36"><Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} /></div>
-        <div className="w-36"><Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} /></div>
+        <div className="w-full sm:w-40"><Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} title="Date" /></div>
         {(search || deptFilter || statusFilter || dateFrom || dateTo) && (
           <Button size="sm" variant="ghost" onClick={() => { setSearch(''); setDeptFilter(''); setStatusFilter(''); setDateFrom(''); setDateTo(''); }}>
             <RotateCcw className="h-3.5 w-3.5" /> Reset

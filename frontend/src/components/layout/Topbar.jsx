@@ -39,7 +39,6 @@ import { useToast } from '@/contexts/ToastContext';
 const ADMIN_TOP_PILLS = [
   { label: 'Dashboard', path: '/admin/dashboard' },
   { label: 'Inventory', path: '/admin/items' },
-  { label: 'Allocations', path: '/admin/allocations' },
   { label: 'Staff Inventory', path: '/admin/employees' },
   { label: 'Purchases', path: '/admin/purchases' },
   { label: 'Stock', path: '/admin/stock' },

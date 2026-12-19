@@ -22,40 +22,6 @@ export function LoginPage() {
   const [rememberMe, setRememberMe] = useState(Boolean(savedEmail));
   const [showPassword, setShowPassword] = useState(false);
   const [pwFocused, setPwFocused] = useState(false);
-  const [pwPulse, setPwPulse] = useState(false);
-  const [slingshotBend, setSlingshotBend] = useState(0);
-  const dragStartY = React.useRef(null);
-  const animRef = React.useRef(null);
-
-  const snapBack = (startBend) => {
-    if (animRef.current) cancelAnimationFrame(animRef.current);
-    const prefersReduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced || Math.abs(startBend) < 0.5) {
-      setSlingshotBend(0);
-      return;
-    }
-    const startTime = performance.now();
-    const duration = 520;
-    const tick = (now) => {
-      const t = Math.min(1, (now - startTime) / duration);
-      // Damped harmonic oscillation for realistic rubber-band snap-back
-      const decay = Math.exp(-5.5 * t);
-      const osc = Math.cos(14 * t);
-      const val = startBend * decay * osc;
-      setSlingshotBend(val);
-      if (t < 1) {
-        animRef.current = requestAnimationFrame(tick);
-      } else {
-        setSlingshotBend(0);
-      }
-    };
-    animRef.current = requestAnimationFrame(tick);
-  };
-
-  const triggerPullSnap = (amount = 14) => {
-    setSlingshotBend(amount);
-    setTimeout(() => snapBack(amount), 70);
-  };
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -167,28 +133,7 @@ export function LoginPage() {
               </Link>
             </div>
             <div
-              className={`geo-pw-wrap relative ${error ? 'geo-pw-shake' : ''} ${pwPulse ? 'geo-pw-slingshot' : ''}`}
-              data-focused={pwFocused}
-              onPointerDown={(e) => {
-                dragStartY.current = e.clientY;
-              }}
-              onPointerMove={(e) => {
-                if (dragStartY.current === null) return;
-                const dy = Math.max(0, Math.min(22, (e.clientY - dragStartY.current) * 0.65));
-                if (dy > 1) setSlingshotBend(dy);
-              }}
-              onPointerUp={() => {
-                if (dragStartY.current !== null) {
-                  dragStartY.current = null;
-                  if (slingshotBend > 1) snapBack(slingshotBend);
-                }
-              }}
-              onPointerLeave={() => {
-                if (dragStartY.current !== null) {
-                  dragStartY.current = null;
-                  if (slingshotBend > 1) snapBack(slingshotBend);
-                }
-              }}
+              className={`relative ${error ? 'geo-pw-shake' : ''}`}
             >
               <Lock className={`pointer-events-none absolute left-3 top-2.5 h-4 w-4 transition-colors duration-200 ${pwFocused ? 'text-[#0C7C49]' : 'text-muted-foreground'}`} />
               <Input
@@ -197,55 +142,20 @@ export function LoginPage() {
                 placeholder="Enter your password"
                 className="pl-9 pr-9 h-10"
                 value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  triggerPullSnap(8);
-                }}
-                onFocus={() => {
-                  setPwFocused(true);
-                }}
+                onChange={(e) => setPassword(e.target.value)}
+                onFocus={() => setPwFocused(true)}
                 onBlur={() => setPwFocused(false)}
                 autoComplete="current-password"
                 required
               />
               <button
                 type="button"
-                onClick={() => {
-                  setShowPassword((p) => !p);
-                  setPwPulse(true);
-                  triggerPullSnap(15);
-                  setTimeout(() => setPwPulse(false), 380);
-                }}
+                onClick={() => setShowPassword((p) => !p)}
                 className="geo-pw-eye absolute right-2.5 top-2.5 rounded p-0.5 text-muted-foreground hover:text-[#0C7C49]"
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
-              {/* Elastic SVG Rubber-Band Lower Border & Dotted Trajectory Trail */}
-              <svg
-                className="pointer-events-none absolute left-3 right-3 -bottom-4 h-6 w-[calc(100%-1.5rem)] overflow-visible"
-                viewBox="0 0 300 24"
-                preserveAspectRatio="none"
-                aria-hidden="true"
-              >
-                {slingshotBend > 2 ? (
-                  <path
-                    d={`M 40 2 Q 150 ${2 - slingshotBend * 0.85} 260 2`}
-                    fill="none"
-                    stroke="#2E9B68"
-                    strokeWidth="1.5"
-                    strokeDasharray="3 5"
-                    opacity={Math.min(0.85, slingshotBend / 16)}
-                  />
-                ) : null}
-                <path
-                  d={`M 0 2 Q 150 ${2 + slingshotBend} 300 2`}
-                  fill="none"
-                  stroke="#0C7C49"
-                  strokeWidth={Math.abs(slingshotBend) > 0.5 ? '2.2' : '0'}
-                  strokeLinecap="round"
-                />
-              </svg>
             </div>
           </div>
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Package, Plus, Search, Tag, MapPin, Ruler, Pencil, Trash2, RotateCcw } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { inventoryApi } from '@/api/services';
@@ -20,6 +21,7 @@ import { formatCurrency, formatDate } from '@/utils/formatters';
 export function ItemsCataloguePage() {
   const { currency } = useCompany();
   const { toast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -38,6 +40,7 @@ export function ItemsCataloguePage() {
 
   const [itemModal, setItemModal] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
+  const [editingCat, setEditingCat] = useState(null);
   const [itemForm, setItemForm] = useState({
     sku: '',
     name: '',
@@ -92,6 +95,15 @@ export function ItemsCataloguePage() {
     loadAll();
   }, [categoryFilter, typeFilter]);
 
+  useEffect(() => {
+    if (searchParams.get('add') === '1' && !loading) {
+      openCreateItem();
+      const next = new URLSearchParams(searchParams);
+      next.delete('add');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, loading]);
+
   const openCreateItem = () => {
     const piecesUnit = units.find((u) => u.code === 'PCS') || units[0];
     setEditingItem(null);
@@ -142,7 +154,7 @@ export function ItemsCataloguePage() {
       maxStock: Number(item.maxStock ?? 100),
       preferredSupplierId: item.preferredSupplierId || '',
       defaultLocationId: item.defaultLocationId || '',
-      openingStock: 0,
+      openingStock: Number(item.availableQty || 0),
     });
     setItemModal(true);
   };
@@ -152,6 +164,21 @@ export function ItemsCataloguePage() {
     try {
       if (editingItem) {
         await inventoryApi.updateItem(editingItem.id, itemForm);
+        const prevQty = Number(editingItem.availableQty || 0);
+        const nextQty = Number(itemForm.openingStock || 0);
+        const diff = nextQty - prevQty;
+        if (diff !== 0) {
+          const locId = itemForm.defaultLocationId || editingItem.defaultLocationId || locations[0]?.id;
+          if (locId) {
+            await inventoryApi.adjustStock({
+              itemId: editingItem.id,
+              locationId: locId,
+              adjustmentType: diff > 0 ? 'ADD' : 'SUBTRACT',
+              quantity: Math.abs(diff),
+              reason: 'Updated from Edit Item',
+            });
+          }
+        }
         toast({ title: 'Item updated', variant: 'success' });
       } else {
         await inventoryApi.createItem(itemForm);
@@ -203,7 +230,7 @@ export function ItemsCataloguePage() {
   const filteredItems = useMemo(() => {
     return items.filter((i) => {
       const q = search.trim().toLowerCase();
-      if (q && !i.name.toLowerCase().includes(q) && !i.sku.toLowerCase().includes(q) && !(i.brand || '').toLowerCase().includes(q)) return false;
+      if (q && !i.name.toLowerCase().includes(q) && !i.sku.toLowerCase().includes(q) && !(i.brand || '').toLowerCase().includes(q) && !(i.description || '').toLowerCase().includes(q)) return false;
       if (stockFilter === 'LOW_STOCK' && !i.isLowStock) return false;
       if (stockFilter === 'OUT_OF_STOCK' && !i.isOutOfStock) return false;
       if (stockFilter === 'IN_STOCK' && (i.isLowStock || i.isOutOfStock)) return false;
@@ -220,8 +247,9 @@ export function ItemsCataloguePage() {
     for (const i of filteredItems) {
       const name = i.category?.name || 'Uncategorized';
       const cur = map.get(name) || { name, value: 0, units: 0, count: 0 };
-      cur.value += Number(i.availableQty || 0) * Number(i.purchasePrice || 0);
-      cur.units += Number(i.availableQty || 0);
+      const qty = Number(i.availableQty || 0) + Number(i.issuedQty || 0);
+      cur.value += qty * Number(i.purchasePrice || 0);
+      cur.units += qty;
       cur.count += 1;
       map.set(name, cur);
     }
@@ -319,7 +347,7 @@ export function ItemsCataloguePage() {
                     Clear Filters
                   </Button>
                 )}
-                <span className="text-xs text-muted-foreground ml-auto">Showing <strong>{filteredItems.length}</strong> of {items.length} items</span>
+                <span className="text-xs text-muted-foreground ml-auto tabular-nums">Total: <strong>{filteredItems.length}</strong> of {items.length} items</span>
               </div>
             </div>
           </Card>
@@ -328,26 +356,56 @@ export function ItemsCataloguePage() {
           {filteredItems.length > 0 && (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
               <Card className="p-5 lg:col-span-2">
-                <div className="flex items-center justify-between mb-3">
-                  <div>
-                    <h3 className="text-sm font-semibold">Category Stock Valuation ({currency})</h3>
-                    <p className="text-xs text-muted-foreground">Available stock value &amp; item breakdown across filtered categories</p>
-                  </div>
-                </div>
-                <div className="h-[200px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={categoryValuation}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E5E9E6" vertical={false} />
-                      <XAxis dataKey="name" tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
-                      <YAxis tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
-                      <Tooltip
-                        cursor={{ fill: 'rgba(12, 124, 73, 0.08)' }}
-                        formatter={(val, _n, props) => [`${formatCurrency(val, currency)} (${props.payload.units} units, ${props.payload.count} items)`, 'Valuation']}
-                      />
-                      <Bar dataKey="value" fill="#0C7C49" radius={[10, 10, 10, 10]} maxBarSize={32} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
+                {(() => {
+                  const hasValuation = categoryValuation.some((c) => Number(c.value || 0) > 0);
+                  return (
+                    <>
+                      <div className="flex items-center justify-between mb-3">
+                        <div>
+                          <h3 className="text-sm font-semibold">
+                            {hasValuation ? `Category Stock Valuation (${currency})` : 'Items by Category'}
+                          </h3>
+                          <p className="text-xs text-muted-foreground">
+                            {hasValuation
+                              ? 'Total stock value & item breakdown across filtered categories'
+                              : 'Count of inventory items across filtered categories'}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="h-[200px]">
+                        {categoryValuation.length === 0 ? (
+                          <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+                            No categories to display.
+                          </div>
+                        ) : (
+                          <ResponsiveContainer width="100%" height="100%">
+                            <BarChart data={categoryValuation} margin={{ top: 8, right: 8, left: -12, bottom: 8 }}>
+                              <CartesianGrid strokeDasharray="3 3" stroke="#E5E9E6" vertical={false} />
+                              <XAxis
+                                dataKey="name"
+                                interval={0}
+                                tick={{ fontSize: 10 }}
+                                tickFormatter={(v) => (v && v.length > 12 ? v.replace(' Equipment', '') : v)}
+                                axisLine={false}
+                                tickLine={false}
+                              />
+                              <YAxis tick={{ fontSize: 10 }} axisLine={false} tickLine={false} allowDecimals={false} />
+                              <Tooltip
+                                cursor={{ fill: 'rgba(12, 124, 73, 0.08)' }}
+                                formatter={
+                                  hasValuation
+                                    ? (val, _n, props) => [`${formatCurrency(val, currency)} (${props.payload.units} units, ${props.payload.count} items)`, 'Valuation']
+                                    : (val, _n, props) => [`${val} items (${props.payload.units} units)`, 'Items']
+                                }
+                              />
+                              <Bar dataKey={hasValuation ? 'value' : 'count'} fill="#0C7C49" radius={[10, 10, 10, 10]} maxBarSize={32} />
+                            </BarChart>
+                          </ResponsiveContainer>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
               </Card>
 
               <Card className="p-5">
@@ -392,11 +450,13 @@ export function ItemsCataloguePage() {
                 <tbody className="divide-y divide-border/50">
                   {pagedItems.map((item) => (
                     <tr key={item.id} className="hover:bg-muted/20">
-                      <td className="px-4 py-3">
-                        <p className="font-semibold text-foreground">{item.name}</p>
+                      <td className="px-4 py-3 text-left" style={{ textAlign: 'left' }}>
+                        <Link to={`/admin/items/${item.id}`} className="font-semibold text-foreground hover:text-[#0C7C49] hover:underline">
+                          {item.name}
+                        </Link>
                         <p className="text-[11px] text-muted-foreground font-mono">{item.sku}</p>
                       </td>
-                      <td className="px-4 py-3 text-muted-foreground">{item.category?.name || '—'}</td>
+                      <td className="px-4 py-3 text-muted-foreground">{item.category?.name || 'Other'}</td>
                       <td className="px-4 py-3">
                         <Badge variant="outline" className={item.itemType === 'RETURNABLE' ? 'bg-[#EBF5F0] text-[#0C7C49] dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'}>
                           {item.itemType}
@@ -425,10 +485,16 @@ export function ItemsCataloguePage() {
                           size="icon"
                           className="h-8 w-8 text-rose-500"
                           onClick={() => {
-                            inventoryApi.deleteItem(item.id).then(() => {
-                              toast({ title: 'Item removed', variant: 'success' });
-                              loadAll();
-                            });
+                            setItems((prev) => prev.filter((x) => x.id !== item.id));
+                            inventoryApi.deleteItem(item.id)
+                              .then(() => {
+                                toast({ title: 'Item removed', variant: 'success' });
+                                loadAll();
+                              })
+                              .catch((err) => {
+                                toast({ title: 'Delete failed', description: err.message, variant: 'error' });
+                                loadAll();
+                              });
                           }}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -448,7 +514,7 @@ export function ItemsCataloguePage() {
             <form onSubmit={handleAddCategory} className="flex flex-col gap-3 sm:flex-row sm:items-end">
               <div className="flex-1 space-y-1"><Label>Category Name</Label><Input value={catForm.name} onChange={(e) => setCatForm({ ...catForm, name: e.target.value })} required /></div>
               <div className="sm:w-40 space-y-1"><Label>Code</Label><Input value={catForm.code} onChange={(e) => setCatForm({ ...catForm, code: e.target.value })} placeholder="CAT-CODE" required /></div>
-              <Button type="submit"><Tag className="h-4 w-4" />Add Category</Button>
+              <div className="flex gap-2"><Button type="submit"><Tag className="h-4 w-4" />{editingCat ? "Update Category" : "Add Category"}</Button>{editingCat && <Button type="button" variant="outline" onClick={() => { setEditingCat(null); setCatForm({ name: "", code: "" }); }}>Cancel</Button>}</div>
             </form>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {categories.map((c) => (
@@ -510,7 +576,38 @@ export function ItemsCataloguePage() {
           </DialogHeader>
           <form onSubmit={handleSaveItem} className="space-y-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-1"><Label>SKU *</Label><Input value={itemForm.sku} disabled={Boolean(editingItem)} onChange={(e) => setItemForm({ ...itemForm, sku: e.target.value })} required /></div>
+              <div className="space-y-1">
+                <Label>SKU *</Label>
+                <Input value={itemForm.sku} disabled={Boolean(editingItem)} onChange={(e) => setItemForm({ ...itemForm, sku: e.target.value })} required />
+                {!editingItem && (() => {
+                  const catSkus = items
+                    .filter((i) => !itemForm.categoryId || i.categoryId === itemForm.categoryId)
+                    .map((i) => i.sku)
+                    .filter(Boolean)
+                    .sort();
+                  const lastSku = catSkus[catSkus.length - 1];
+                  if (!lastSku) return null;
+                  const m = lastSku.match(/^(.*?)(\d+)$/);
+                  const nextSku = m ? `${m[1]}${String(Number(m[2]) + 1).padStart(m[2].length, '0')}` : null;
+                  return (
+                    <p className="text-[11px] text-muted-foreground">
+                      Last SKU: <span className="font-mono font-semibold text-foreground">{lastSku}</span>
+                      {nextSku ? (
+                        <>
+                          {' '}· Next:{' '}
+                          <button
+                            type="button"
+                            onClick={() => setItemForm({ ...itemForm, sku: nextSku })}
+                            className="font-mono font-semibold text-[#0C7C49] hover:underline"
+                          >
+                            {nextSku}
+                          </button>
+                        </>
+                      ) : null}
+                    </p>
+                  );
+                })()}
+              </div>
               <div className="space-y-1"><Label>Item Name *</Label><Input value={itemForm.name} onChange={(e) => setItemForm({ ...itemForm, name: e.target.value })} required /></div>
               <div className="space-y-1">
                 <Label>Category</Label>
@@ -537,11 +634,10 @@ export function ItemsCataloguePage() {
                 </Select>
               </div>
               <div className="space-y-1"><Label>Purchase Price ({currency})</Label><Input type="number" step="0.01" value={itemForm.purchasePrice} onChange={(e) => setItemForm({ ...itemForm, purchasePrice: e.target.value })} /></div>
-              {!editingItem ? (
-                <div className="space-y-1"><Label>Opening Stock</Label><Input type="number" value={itemForm.openingStock} onChange={(e) => setItemForm({ ...itemForm, openingStock: e.target.value })} /></div>
-              ) : (
-                <div className="space-y-1"><Label>Reorder Level</Label><Input type="number" value={itemForm.reorderLevel} onChange={(e) => setItemForm({ ...itemForm, reorderLevel: e.target.value })} /></div>
-              )}
+              <div className="space-y-1">
+                <Label>{editingItem ? 'Available Stock (PCS)' : 'Opening Stock'}</Label>
+                <Input type="number" min="0" value={itemForm.openingStock} onChange={(e) => setItemForm({ ...itemForm, openingStock: e.target.value })} />
+              </div>
             </div>
             <div>
               <button

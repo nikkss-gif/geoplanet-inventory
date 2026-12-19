@@ -10,15 +10,19 @@ import { ForgotPasswordPage } from '@/pages/auth/ForgotPasswordPage';
 
 import { InventoryDashboardPage } from '@/pages/admin/InventoryDashboardPage';
 import { ItemsCataloguePage } from '@/pages/admin/ItemsCataloguePage';
+import { ItemDetailsPage } from '@/pages/admin/ItemDetailsPage';
 import { CategoriesPage } from '@/pages/admin/CategoriesPage';
+import { CategoryDetailsPage } from '@/pages/admin/CategoryDetailsPage';
 import { StockManagementPage } from '@/pages/admin/StockManagementPage';
 import { AssetAllocationsPage } from '@/pages/admin/AssetAllocationsPage';
 import { EmployeeCustodyPage } from '@/pages/admin/EmployeeCustodyPage';
+import { EmployeeDetailsPage } from '@/pages/admin/EmployeeDetailsPage';
 import { MaintenancePage } from '@/pages/admin/MaintenancePage';
 import { ProcurementPage } from '@/pages/admin/ProcurementPage';
 import { ExpenditurePage } from '@/pages/admin/ExpenditurePage';
 import { InventoryReportsPage } from '@/pages/admin/InventoryReportsPage';
 import { InventorySettingsPage } from '@/pages/admin/InventorySettingsPage';
+import { LowStockPage } from '@/pages/admin/LowStockPage';
 
 import { EmployeeInventoryDashboardPage } from '@/pages/employee/EmployeeInventoryDashboardPage';
 import { CatalogueRequestPage } from '@/pages/employee/CatalogueRequestPage';
@@ -96,15 +100,19 @@ export default function App() {
                     <Route element={<AppLayout />}>
                       <Route path="/admin/dashboard" element={<InventoryDashboardPage />} />
                       <Route path="/admin/items" element={<ItemsCataloguePage />} />
+                      <Route path="/admin/items/:id" element={<ItemDetailsPage />} />
                       <Route path="/admin/categories" element={<CategoriesPage />} />
+                      <Route path="/admin/categories/:id" element={<CategoryDetailsPage />} />
                       <Route path="/admin/stock" element={<StockManagementPage />} />
                       <Route path="/admin/allocations" element={<AssetAllocationsPage />} />
                       <Route path="/admin/employees" element={<EmployeeCustodyPage />} />
+                      <Route path="/admin/employees/:id" element={<EmployeeDetailsPage />} />
                       <Route path="/admin/maintenance" element={<MaintenancePage />} />
                       <Route path="/admin/purchases" element={<ProcurementPage />} />
                       <Route path="/admin/expenditure" element={<ExpenditurePage />} />
                       <Route path="/admin/reports" element={<InventoryReportsPage />} />
                       <Route path="/admin/notifications" element={<NotificationsPage />} />
+                      <Route path="/admin/low-stock" element={<LowStockPage />} />
                       <Route path="/admin/settings" element={<InventorySettingsPage />} />
                     </Route>
                   </Route>

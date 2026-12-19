@@ -100,30 +100,42 @@ export function ExpenditurePage() {
         <Card className="p-5 min-w-0 overflow-hidden">
           <h3 className="text-sm font-semibold mb-3">Supplier-wise Spending</h3>
           <div className="h-[240px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data.bySupplier}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E5E9E6" vertical={false} />
-                <XAxis dataKey="name" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-                <Tooltip formatter={(v) => [formatCurrency(v, currency), 'Total Spent']} cursor={{ fill: 'rgba(12, 124, 73, 0.08)' }} />
-                <Bar dataKey="amount" fill="#0C7C49" radius={[12, 12, 12, 12]} maxBarSize={36} />
-              </BarChart>
-            </ResponsiveContainer>
+            {(data.bySupplier || []).length === 0 ? (
+              <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+                No supplier spending recorded yet.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={data.bySupplier}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E5E9E6" vertical={false} />
+                  <XAxis dataKey="name" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <Tooltip formatter={(v) => [formatCurrency(v, currency), 'Total Spent']} cursor={{ fill: 'rgba(12, 124, 73, 0.08)' }} />
+                  <Bar dataKey="amount" fill="#0C7C49" radius={[12, 12, 12, 12]} maxBarSize={36} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </Card>
 
         <Card className="p-5 min-w-0 overflow-hidden">
           <h3 className="text-sm font-semibold mb-3">Category-wise Spending</h3>
           <div className="h-[240px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={[...(data.byCategory || [])].sort((a, b) => b.amount - a.amount).slice(0, 6)}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E5E9E6" vertical={false} />
-                <XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-                <Tooltip formatter={(v) => [formatCurrency(v, currency), 'Total Spent']} cursor={{ fill: 'rgba(12, 124, 73, 0.08)' }} />
-                <Bar dataKey="amount" fill="#0C7C49" radius={[12, 12, 12, 12]} maxBarSize={36} />
-              </BarChart>
-            </ResponsiveContainer>
+            {(data.byCategory || []).length === 0 ? (
+              <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+                No category spending recorded yet.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={[...(data.byCategory || [])].sort((a, b) => b.amount - a.amount).slice(0, 6)}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E5E9E6" vertical={false} />
+                  <XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <Tooltip formatter={(v) => [formatCurrency(v, currency), 'Total Spent']} cursor={{ fill: 'rgba(12, 124, 73, 0.08)' }} />
+                  <Bar dataKey="amount" fill="#0C7C49" radius={[12, 12, 12, 12]} maxBarSize={36} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </Card>
       </div>
@@ -145,8 +157,7 @@ export function ExpenditurePage() {
               <option value="">All Suppliers</option>
               {supplierOptions.map((s) => <option key={s} value={s}>{s}</option>)}
             </Select>
-            <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} placeholder="From date" className="w-full sm:w-36" title="From Date" />
-            <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} placeholder="To date" className="w-full sm:w-36" title="To Date" />
+            <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} placeholder="Select date" className="w-full sm:w-40" title="Date" />
             {(search || supplierFilter || dateFrom || dateTo) && (
               <Button size="sm" variant="outline" onClick={() => { setSearch(''); setSupplierFilter(''); setDateFrom(''); setDateTo(''); }}>Reset</Button>
             )}
@@ -165,7 +176,13 @@ export function ExpenditurePage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-border/50">
-            {pagedReceipts.map((g) => (
+            {pagedReceipts.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="px-3 py-8 text-center text-muted-foreground">
+                  No accepted purchase receipts found.
+                </td>
+              </tr>
+            ) : pagedReceipts.map((g) => (
               <tr key={g.id}>
                 <td className="px-3 py-2 font-mono font-semibold text-[#0C7C49]">{g.grnNo}</td>
                 <td className="px-3 py-2">{formatDate(g.receiptDate)}</td>

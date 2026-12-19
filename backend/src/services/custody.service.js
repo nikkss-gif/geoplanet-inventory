@@ -897,3 +897,77 @@ export async function verifyClearance(companyId, userId, employeeId, data) {
     },
   });
 }
+
+export async function updateIssuedLine(companyId, lineId, payload) {
+  return prisma.$transaction(async (tx) => {
+    const line = await tx.itemIssueLine.findFirst({
+      where: { id: lineId, issue: { companyId } },
+      include: { issue: true, item: true },
+    });
+    if (!line) throw new ApiError(404, 'Assigned item record not found.');
+
+    const nextSerial = payload.serialNumber !== undefined ? (payload.serialNumber?.trim() || null) : line.serialNumber;
+    const nextReturnDate =
+      payload.noReturnDate
+        ? null
+        : payload.expectedReturnDate !== undefined
+          ? (payload.expectedReturnDate ? new Date(payload.expectedReturnDate) : null)
+          : line.expectedReturnDate;
+    const nextQty = payload.issuedQty !== undefined ? Number(payload.issuedQty) : Number(line.issuedQty);
+    if (!Number.isFinite(nextQty) || nextQty <= 0) {
+      throw new ApiError(400, 'Quantity must be greater than 0.');
+    }
+
+    const qtyDiff = nextQty - Number(line.issuedQty);
+    if (qtyDiff !== 0) {
+      const bal = await tx.stockBalance.findFirst({
+        where: { companyId, itemId: line.itemId, locationId: line.issue.locationId },
+      });
+      if (bal) {
+        const nextAvail = Number(bal.availableQty) - qtyDiff;
+        const nextIssued = Number(bal.issuedQty) + qtyDiff;
+        if (nextAvail < 0) {
+          throw new ApiError(400, `Not enough available stock to increase quantity (available: ${Number(bal.availableQty)}).`);
+        }
+        await tx.stockBalance.update({
+          where: { id: bal.id },
+          data: {
+            availableQty: nextAvail,
+            issuedQty: Math.max(0, nextIssued),
+          },
+        });
+      }
+    }
+
+    if (payload.itemName !== undefined && payload.itemName.trim() && payload.itemName.trim() !== line.item.name) {
+      await tx.inventoryItem.update({
+        where: { id: line.itemId },
+        data: { name: payload.itemName.trim() },
+      });
+    }
+    if (payload.serialNumber !== undefined && nextSerial !== line.item.serialNumber) {
+      await tx.inventoryItem.update({
+        where: { id: line.itemId },
+        data: { serialNumber: nextSerial },
+      });
+    }
+    if (payload.purpose !== undefined && payload.purpose.trim() !== (line.issue.purpose || '')) {
+      await tx.itemIssue.update({
+        where: { id: line.issueId },
+        data: { purpose: payload.purpose.trim() || 'Office Work' },
+      });
+    }
+
+    const updated = await tx.itemIssueLine.update({
+      where: { id: lineId },
+      data: {
+        serialNumber: nextSerial,
+        expectedReturnDate: nextReturnDate,
+        issuedQty: nextQty,
+      },
+      include: { issue: true, item: { include: { unit: true } } },
+    });
+
+    return updated;
+  });
+}

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Users, ShieldCheck, Package, Plus, UserPlus, Search, Printer, RotateCcw, X, RefreshCw, Download, LayoutGrid, List } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Users, ShieldCheck, Package, Plus, UserPlus, Search, Printer, RotateCcw, X, RefreshCw, Download, LayoutGrid, List, Pencil } from 'lucide-react';
 import { departmentApi, employeeApi, inventoryApi } from '@/api/services';
 import { useToast } from '@/contexts/ToastContext';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -24,34 +25,76 @@ export function EmployeeCustodyPage() {
   const [profile, setProfile] = useState(null);
 
   const [addEmpOpen, setAddEmpOpen] = useState(false);
+  const [editingEmp, setEditingEmp] = useState(null);
   const [empForm, setEmpForm] = useState({ firstName: '', lastName: '', email: '', designation: '', departmentId: '', systemRole: 'EMPLOYEE', password: '' });
 
   const [assignOpen, setAssignOpen] = useState(false);
   const [assignForm, setAssignForm] = useState({ employeeId: '', itemMode: 'STOCK', itemId: '', customItemName: '', itemType: 'CONSUMABLE', locationId: '', issuedQty: 1, expectedReturnDate: '', noReturnDate: false, remarks: '' });
   const [empSearch, setEmpSearch] = useState('');
   const [empDropdownOpen, setEmpDropdownOpen] = useState(false);
+  const [empLocked, setEmpLocked] = useState(false);
+  const [editLineTarget, setEditLineTarget] = useState(null);
+  const [editLineForm, setEditLineForm] = useState({ itemName: '', serialNumber: '', purpose: '', issuedQty: 1, expectedReturnDate: '', noReturnDate: false });
+  const [savingEditLine, setSavingEditLine] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [itemFilter, setItemFilter] = useState('');
+  const [categories, setCategories] = useState([]);
   const [sortBy, setSortBy] = useState('NAME');
   const [viewMode, setViewMode] = useState('grid');
   const [deptFilter, setDeptFilter] = useState('');
   const [returnTarget, setReturnTarget] = useState(null);
   const [returnForm, setReturnForm] = useState({ returnQty: 1, condition: 'GOOD', remarks: '' });
+  const [empAssetsMap, setEmpAssetsMap] = useState({});
+  const [repairItemIds, setRepairItemIds] = useState(new Set());
 
   const load = async () => {
     try {
-      const [empRes, clrRes, deptRes, itRes, locRes] = await Promise.all([
+      const [empRes, clrRes, deptRes, itRes, locRes, issRes, maintRes, catRes] = await Promise.all([
         employeeApi.list({ limit: 100 }),
         inventoryApi.listClearances(),
         departmentApi.list(),
         inventoryApi.listItems(),
         inventoryApi.listLocations(),
+        inventoryApi.listIssues({ limit: 100 }).catch(() => []),
+        inventoryApi.listMaintenance().catch(() => []),
+        inventoryApi.listCategories().catch(() => []),
       ]);
-      setEmployees(Array.isArray(empRes) ? empRes : (empRes?.items || empRes?.data || []));
+      const empList = Array.isArray(empRes) ? empRes : (empRes?.items || empRes?.data || []);
+      setEmployees(empList);
       setClearances(clrRes || []);
       setDepartments(deptRes || []);
       setItems(itRes || []);
       setLocations(locRes || []);
+      setCategories(catRes || []);
+
+      const profiles = await Promise.all(
+        empList.map((e) => inventoryApi.employeeMaterialProfile(e.id).catch(() => null))
+      );
+      const assetMap = {};
+      profiles.forEach((p, idx) => {
+        const empId = empList[idx]?.id;
+        if (!empId || !p) return;
+        const held = p.returnableHeld || [];
+        if (held.length > 0) {
+          assetMap[empId] = held.map((h) => ({
+            id: h.itemId || h.item?.id,
+            name: h.itemName || h.item?.name || 'Item',
+            categoryId: h.categoryId || h.item?.categoryId || '',
+            qty: h.remainingQty || h.quantity || 1,
+          }));
+        }
+      });
+      setEmpAssetsMap(assetMap);
+
+      const repSet = new Set();
+      (maintRes || []).forEach((m) => {
+        if (['REPORTED', 'UNDER_INSPECTION', 'IN_REPAIR'].includes(m.repairStatus) && m.itemId) {
+          repSet.add(m.itemId);
+        }
+      });
+      setRepairItemIds(repSet);
     } catch (err) {
       toast({ title: 'Failed to load custody records', description: err.message, variant: 'error' });
     }
@@ -96,6 +139,7 @@ export function EmployeeCustodyPage() {
       remarks: '',
     });
     setEmpSearch('');
+    setEmpLocked(Boolean(emp));
     setEmpDropdownOpen(false);
     setAssignOpen(true);
   };
@@ -162,9 +206,38 @@ export function EmployeeCustodyPage() {
     }
   };
 
+  const openEditEmp = (emp) => {
+    setEditingEmp(emp);
+    setEmpForm({
+      firstName: emp.firstName || '',
+      lastName: emp.lastName || '',
+      email: emp.email || '',
+      designation: emp.designation || '',
+      departmentId: emp.departmentId || '',
+      systemRole: emp.user?.systemRole || 'EMPLOYEE',
+      password: '',
+    });
+    setAddEmpOpen(true);
+  };
+
   const handleCreateEmployee = async (e) => {
     e.preventDefault();
     try {
+      if (editingEmp) {
+        await employeeApi.update(editingEmp.id, {
+          firstName: empForm.firstName,
+          lastName: empForm.lastName,
+          email: empForm.email,
+          designation: empForm.designation,
+          departmentId: empForm.departmentId || null,
+        });
+        toast({ title: 'Employee updated', variant: 'success' });
+        setEditingEmp(null);
+        setAddEmpOpen(false);
+        setEmpForm({ firstName: '', lastName: '', email: '', designation: '', departmentId: '', systemRole: 'EMPLOYEE', password: '' });
+        load();
+        return;
+      }
       await employeeApi.create({
         ...empForm,
         departmentId: empForm.departmentId || null,
@@ -213,7 +286,10 @@ export function EmployeeCustodyPage() {
         `${emp.firstName} ${emp.lastName}`.toLowerCase().includes(q) ||
         (emp.employeeCode || '').toLowerCase().includes(q);
       const matchesStatus = !statusFilter || emp.status === statusFilter;
-      return matchesSearch && matchesStatus;
+      const held = empAssetsMap[emp.id] || [];
+      const matchesCat = !categoryFilter || held.some((h) => h.categoryId === categoryFilter || (items.find((it) => it.id === h.id)?.categoryId === categoryFilter));
+      const matchesItem = !itemFilter || held.some((h) => h.id === itemFilter);
+      return matchesSearch && matchesStatus && matchesCat && matchesItem;
     })
     .sort((a, b) => {
       if (sortBy === 'CODE') return (a.employeeCode || '').localeCompare(b.employeeCode || '');
@@ -258,7 +334,7 @@ export function EmployeeCustodyPage() {
               <Plus className="h-4 w-4" />
               Assign Material
             </Button>
-            <Button size="sm" onClick={() => setAddEmpOpen(true)}>
+            <Button size="sm" onClick={() => { setEditingEmp(null); setEmpForm({ firstName: "", lastName: "", email: "", designation: "", departmentId: "", systemRole: "EMPLOYEE", password: "" }); setAddEmpOpen(true); }}>
               <UserPlus className="h-4 w-4" />
               Add Employee
             </Button>
@@ -292,12 +368,20 @@ export function EmployeeCustodyPage() {
             <option value="ACTIVE">Active</option>
             <option value="INACTIVE">Inactive</option>
           </Select>
+          <Select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className="w-44">
+            <option value="">All Categories</option>
+            {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </Select>
+          <Select value={itemFilter} onChange={(e) => setItemFilter(e.target.value)} className="w-48">
+            <option value="">All Items</option>
+            {items.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}
+          </Select>
           <Select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="w-48">
             <option value="NAME">Sort: Name (A–Z)</option>
             <option value="CODE">Sort: ID (A–Z)</option>
           </Select>
           {(search || statusFilter || sortBy !== 'NAME') && (
-            <Button size="sm" variant="outline" onClick={() => { setSearch(''); setStatusFilter(''); setSortBy('NAME'); }}>
+            <Button size="sm" variant="outline" onClick={() => { setSearch(''); setStatusFilter(''); setCategoryFilter(''); setItemFilter(''); setSortBy('NAME'); }}>
               Reset
             </Button>
           )}
@@ -322,7 +406,7 @@ export function EmployeeCustodyPage() {
             </button>
           </div>
           <span className="text-xs text-muted-foreground tabular-nums">
-            Showing {filteredEmployees.length} of {employees.length}
+            Total: <strong>{filteredEmployees.length}</strong> of {employees.length}
           </span>
         </div>
       </Card>
@@ -337,7 +421,7 @@ export function EmployeeCustodyPage() {
             </p>
           </div>
           {(search || statusFilter) && (
-            <Button size="sm" variant="outline" onClick={() => { setSearch(''); setStatusFilter(''); setSortBy('NAME'); }}>
+            <Button size="sm" variant="outline" onClick={() => { setSearch(''); setStatusFilter(''); setCategoryFilter(''); setItemFilter(''); setSortBy('NAME'); }}>
               Clear Filters
             </Button>
           )}
@@ -349,9 +433,8 @@ export function EmployeeCustodyPage() {
               <tr>
                 <th className="px-4 py-3">Employee ID</th>
                 <th className="px-4 py-3">Name</th>
-                <th className="px-4 py-3">Email</th>
                 <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Actions</th>
+                <th className="px-4 py-3 text-right" style={{ textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/50">
@@ -359,11 +442,11 @@ export function EmployeeCustodyPage() {
                 <tr key={emp.id} className="hover:bg-muted/20">
                   <td className="px-4 py-3 font-mono font-semibold text-[#0C7C49]">{emp.employeeCode}</td>
                   <td className="px-4 py-3 font-medium">{emp.firstName} {emp.lastName}</td>
-                  <td className="px-4 py-3 text-muted-foreground">{emp.email}</td>
-                  <td className="px-4 py-3"><Badge variant="outline">{emp.status}</Badge></td>
-                  <td className="px-4 py-3 space-x-2">
-                    <Button size="sm" variant="outline" onClick={() => openProfile(emp.id)}>View Items</Button>
-                    <Button size="sm" variant="outline" onClick={() => openAssignModal(emp)}>+ Assign</Button>
+                  <td className="px-4 py-3"><Badge variant="outline">{emp.status}</Badge>
+                      <Button type="button" size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEditEmp(emp)} aria-label="Edit employee"><Pencil className="h-3.5 w-3.5" /></Button></td>
+                  <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5" style={{ textAlign: 'right' }}>
+                    <Button size="sm" className="h-7 px-3 text-xs" onClick={() => openProfile(emp.id)}>View Items</Button>
+                    <Button size="sm" variant="outline" className="h-7 px-3 text-xs" onClick={() => openAssignModal(emp)}>+ Assign</Button>
                   </td>
                 </tr>
               ))}
@@ -372,27 +455,67 @@ export function EmployeeCustodyPage() {
         </Card>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {filteredEmployees.map((emp) => (
-            <Card key={emp.id} className="p-5 flex flex-col justify-between gap-4 hover-lift">
-              <div>
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-semibold text-[#0C7C49]">Employee ID: {emp.employeeCode}</span>
-                  <Badge variant="outline">{emp.status}</Badge>
+          {filteredEmployees.map((emp) => {
+            const held = empAssetsMap[emp.id] || [];
+            const repairCount = held.filter((h) => repairItemIds.has(h.id)).length;
+            return (
+              <Card key={emp.id} className="p-5 flex flex-col justify-between gap-4 hover-lift">
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-semibold text-[#0C7C49]">{emp.employeeCode}</span>
+                    <div className="flex items-center gap-1.5">
+                      {repairCount > 0 && (
+                        <Badge variant="outline" className="text-[10px] border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                          Repair: {repairCount}
+                        </Badge>
+                      )}
+                      <Badge variant="outline">{emp.status}</Badge>
+                      <Button type="button" size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEditEmp(emp)} aria-label="Edit employee">
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                  <div>
+                    <Link to={`/admin/employees/${emp.id}`} className="text-base font-semibold text-foreground hover:text-[#0C7C49] hover:underline">
+                      {emp.firstName} {emp.lastName}
+                    </Link>
+                    {emp.department?.name ? (
+                      <p className="text-xs text-muted-foreground">{emp.department.name}</p>
+                    ) : null}
+                  </div>
+                  <div className="flex-1 min-h-[76px] rounded-xl bg-muted/30 p-3 text-xs flex flex-col">
+                    <p className="text-[11px] font-medium text-muted-foreground mb-1.5">
+                      Assigned Items ({held.length})
+                    </p>
+                    {held.length === 0 ? (
+                      <p className="text-[11px] text-muted-foreground/80">No items assigned</p>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {held.slice(0, 3).map((h, idx) => (
+                          <Badge key={`${h.id}-${idx}`} variant="secondary" className="text-[10px] font-normal">
+                            {h.name}
+                          </Badge>
+                        ))}
+                        {held.length > 3 && (
+                          <Badge variant="outline" className="text-[10px]">+{held.length - 3} more</Badge>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <h3 className="mt-2 text-base font-semibold text-foreground">{emp.firstName} {emp.lastName}</h3>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" className="flex-1" onClick={() => openProfile(emp.id)}>
-                  <Package className="h-3.5 w-3.5" />
-                  View Items
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => openAssignModal(emp)}>
-                  <Plus className="h-3.5 w-3.5" />
-                  Assign
-                </Button>
-              </div>
-            </Card>
-          ))}
+                <div className="flex items-center gap-2 pt-1">
+                  <Button size="sm" className="flex-1" onClick={() => openProfile(emp.id)}>
+                    <Package className="h-3.5 w-3.5" />
+                    View Items
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => openAssignModal(emp)}>
+                    <Plus className="h-3.5 w-3.5" />
+                    Assign
+                  </Button>
+                </div>
+              </Card>
+            );
+          })}
         </div>
       )}
 
@@ -417,17 +540,18 @@ export function EmployeeCustodyPage() {
                   <div className="mt-1">
                     <button
                       type="button"
-                      onClick={() => setEmpDropdownOpen((o) => !o)}
-                      className="flex w-full items-center justify-between rounded-full border border-border bg-background px-4 py-2 text-left text-xs transition-colors hover:border-[#0C7C49]/50"
+                      disabled={empLocked}
+                      onClick={() => { if (!empLocked) setEmpDropdownOpen((o) => !o); }}
+                      className={`flex w-full items-center justify-between rounded-full border border-border px-4 py-2 text-left text-xs transition-colors ${empLocked ? 'bg-muted/60 cursor-not-allowed opacity-85' : 'bg-background hover:border-[#0C7C49]/50'}`}
                     >
                       <span className={selectedEmp ? 'text-foreground font-medium truncate' : 'text-muted-foreground'}>
                         {selectedEmp
                           ? `${selectedEmp.firstName} ${selectedEmp.lastName} (${selectedEmp.employeeCode})`
                           : 'Search & select employee...'}
                       </span>
-                      <span className="ml-2 text-[10px] text-muted-foreground">▼</span>
+                      {!empLocked && <span className="ml-2 text-[10px] text-muted-foreground">▼</span>}
                     </button>
-                    {empDropdownOpen && (
+                    {!empLocked && empDropdownOpen && (
                       <div className="mt-1.5 rounded-2xl border border-border bg-card p-2 shadow-lg">
                         <Input
                           value={empSearch}
@@ -446,9 +570,8 @@ export function EmployeeCustodyPage() {
               <tr>
                 <th className="px-4 py-3">Employee ID</th>
                 <th className="px-4 py-3">Name</th>
-                <th className="px-4 py-3">Email</th>
                 <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Actions</th>
+                <th className="px-4 py-3 text-right" style={{ textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/50">
@@ -456,11 +579,10 @@ export function EmployeeCustodyPage() {
                 <tr key={emp.id} className="hover:bg-muted/20">
                   <td className="px-4 py-3 font-mono font-semibold text-[#0C7C49]">{emp.employeeCode}</td>
                   <td className="px-4 py-3 font-medium">{emp.firstName} {emp.lastName}</td>
-                  <td className="px-4 py-3 text-muted-foreground">{emp.email}</td>
                   <td className="px-4 py-3"><Badge variant="outline">{emp.status}</Badge></td>
-                  <td className="px-4 py-3 space-x-2">
-                    <Button size="sm" variant="outline" onClick={() => openProfile(emp.id)}>View Items</Button>
-                    <Button size="sm" variant="outline" onClick={() => openAssignModal(emp)}>+ Assign</Button>
+                  <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5" style={{ textAlign: 'right' }}>
+                    <Button size="sm" className="h-7 px-3 text-xs" onClick={() => openProfile(emp.id)}>View Items</Button>
+                    <Button size="sm" variant="outline" className="h-7 px-3 text-xs" onClick={() => openAssignModal(emp)}>+ Assign</Button>
                   </td>
                 </tr>
               ))}
@@ -514,13 +636,20 @@ export function EmployeeCustodyPage() {
                 </div>
               </div>
               {assignForm.itemMode === 'STOCK' ? (
-                <Select value={assignForm.itemId} onChange={(e) => setAssignForm({ ...assignForm, itemId: e.target.value })} required>
+                <Select
+                  value={assignForm.itemId}
+                  onChange={(e) => setAssignForm({ ...assignForm, itemId: e.target.value })}
+                  className="max-h-56"
+                  required
+                >
                   <option value="">Select inventory item...</option>
-                  {items.map((i) => (
-                    <option key={i.id} value={i.id} disabled={Number(i.availableQty) <= 0}>
-                      {i.name} (Avail: {i.availableQty} {i.unit?.code || 'PCS'})
-                    </option>
-                  ))}
+                  {items
+                    .filter((i) => Number(i.availableQty) > 0)
+                    .map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.name} (Avail: {i.availableQty} {i.unit?.code || 'PCS'})
+                      </option>
+                    ))}
                 </Select>
               ) : viewMode === 'table' ? (
         <Card className="overflow-x-auto">
@@ -529,9 +658,8 @@ export function EmployeeCustodyPage() {
               <tr>
                 <th className="px-4 py-3">Employee ID</th>
                 <th className="px-4 py-3">Name</th>
-                <th className="px-4 py-3">Email</th>
                 <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Actions</th>
+                <th className="px-4 py-3 text-right" style={{ textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/50">
@@ -539,11 +667,10 @@ export function EmployeeCustodyPage() {
                 <tr key={emp.id} className="hover:bg-muted/20">
                   <td className="px-4 py-3 font-mono font-semibold text-[#0C7C49]">{emp.employeeCode}</td>
                   <td className="px-4 py-3 font-medium">{emp.firstName} {emp.lastName}</td>
-                  <td className="px-4 py-3 text-muted-foreground">{emp.email}</td>
                   <td className="px-4 py-3"><Badge variant="outline">{emp.status}</Badge></td>
-                  <td className="px-4 py-3 space-x-2">
-                    <Button size="sm" variant="outline" onClick={() => openProfile(emp.id)}>View Items</Button>
-                    <Button size="sm" variant="outline" onClick={() => openAssignModal(emp)}>+ Assign</Button>
+                  <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5" style={{ textAlign: 'right' }}>
+                    <Button size="sm" className="h-7 px-3 text-xs" onClick={() => openProfile(emp.id)}>View Items</Button>
+                    <Button size="sm" variant="outline" className="h-7 px-3 text-xs" onClick={() => openAssignModal(emp)}>+ Assign</Button>
                   </td>
                 </tr>
               ))}
@@ -617,15 +744,12 @@ export function EmployeeCustodyPage() {
 
       <Dialog open={addEmpOpen} onOpenChange={setAddEmpOpen}>
         <DialogContent className="max-w-lg">
-          <DialogHeader><DialogTitle>Add Internal Employee</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{editingEmp ? `Edit Employee (${editingEmp.employeeCode})` : "Add Internal Employee"}</DialogTitle></DialogHeader>
           <form onSubmit={handleCreateEmployee} className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div><Label>First Name *</Label><Input value={empForm.firstName} onChange={(e) => setEmpForm({ ...empForm, firstName: e.target.value })} required /></div>
               <div><Label>Last Name *</Label><Input value={empForm.lastName} onChange={(e) => setEmpForm({ ...empForm, lastName: e.target.value })} required /></div>
-              <div><Label>Work Email *</Label><Input type="email" value={empForm.email} onChange={(e) => setEmpForm({ ...empForm, email: e.target.value })} required /></div>
-              <div><Label>Designation *</Label><Input value={empForm.designation} onChange={(e) => setEmpForm({ ...empForm, designation: e.target.value })} placeholder="e.g. GIS Analyst" required /></div>
             </div>
-            <div><Label>Initial Password (Optional)</Label><Input type="password" value={empForm.password} onChange={(e) => setEmpForm({ ...empForm, password: e.target.value })} placeholder="Default: Employee@123" /></div>
             <DialogFooter><Button type="submit">Create Employee</Button></DialogFooter>
           </form>
         </DialogContent>
@@ -685,7 +809,13 @@ export function EmployeeCustodyPage() {
                           return (
                             <tr key={l.id} className="hover:bg-muted/20">
                               <td className="px-3 py-2.5">
-                                <p className="font-semibold text-foreground">{l.item?.name}</p>
+                                <Link
+                                  to={`/admin/items/${l.itemId || l.item?.id}`}
+                                  onClick={() => setProfileOpen(false)}
+                                  className="font-semibold text-[#0C7C49] hover:underline"
+                                >
+                                  {l.item?.name}
+                                </Link>
                                 <p className="text-[11px] text-muted-foreground">
                                   <span className="font-mono text-[#0C7C49]">{l.issueNo}</span>
                                   {l.purpose ? ` · ${l.purpose}` : ''}
@@ -703,7 +833,27 @@ export function EmployeeCustodyPage() {
                                 )}
                               </td>
                               <td className="px-3 py-2.5 text-center font-semibold tabular-nums">{l.remainingQty}</td>
-                              <td className="px-3 py-2.5 text-right">
+                              <td className="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 px-2 text-xs"
+                                  title="Edit assigned item"
+                                  onClick={() => {
+                                    setEditLineTarget(l);
+                                    setEditLineForm({
+                                      itemName: l.item?.name || '',
+                                      serialNumber: l.serialNumber || '',
+                                      purpose: l.purpose || '',
+                                      issuedQty: Number(l.issuedQty ?? l.remainingQty ?? 1),
+                                      expectedReturnDate: l.expectedReturnDate ? String(l.expectedReturnDate).slice(0, 10) : '',
+                                      noReturnDate: !l.expectedReturnDate,
+                                    });
+                                  }}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </Button>
                                 <Button
                                   type="button"
                                   size="sm"
@@ -840,6 +990,100 @@ export function EmployeeCustodyPage() {
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setReturnTarget(null)}>Cancel</Button>
                 <Button type="submit">Confirm</Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(editLineTarget)} onOpenChange={(open) => { if (!open) setEditLineTarget(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Edit Assigned Item</DialogTitle></DialogHeader>
+          {editLineTarget && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSavingEditLine(true);
+                try {
+                  await inventoryApi.updateIssueLine(editLineTarget.id, {
+                    itemName: editLineForm.itemName,
+                    serialNumber: editLineForm.serialNumber,
+                    purpose: editLineForm.purpose,
+                    issuedQty: Number(editLineForm.issuedQty),
+                    expectedReturnDate: editLineForm.noReturnDate ? null : (editLineForm.expectedReturnDate || null),
+                    noReturnDate: Boolean(editLineForm.noReturnDate),
+                  });
+                  toast({ title: 'Assigned item updated everywhere', variant: 'success' });
+                  setEditLineTarget(null);
+                  await load();
+                  if (profile?.employee?.id) await openProfile(profile.employee.id);
+                } catch (err) {
+                  toast({ title: 'Update failed', description: err.message, variant: 'error' });
+                } finally {
+                  setSavingEditLine(false);
+                }
+              }}
+              className="space-y-3"
+            >
+              <div>
+                <Label>Item Name *</Label>
+                <Input
+                  value={editLineForm.itemName}
+                  onChange={(e) => setEditLineForm({ ...editLineForm, itemName: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <Label>Serial Number</Label>
+                  <Input
+                    value={editLineForm.serialNumber}
+                    onChange={(e) => setEditLineForm({ ...editLineForm, serialNumber: e.target.value })}
+                    placeholder="Optional"
+                  />
+                </div>
+                <div>
+                  <Label>Quantity *</Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    value={editLineForm.issuedQty}
+                    onChange={(e) => setEditLineForm({ ...editLineForm, issuedQty: e.target.value })}
+                    required
+                  />
+                </div>
+              </div>
+              <div>
+                <Label>Setup / Purpose Label</Label>
+                <Input
+                  value={editLineForm.purpose}
+                  onChange={(e) => setEditLineForm({ ...editLineForm, purpose: e.target.value })}
+                  placeholder="e.g. Computer Setup 2"
+                />
+              </div>
+              <div>
+                <Label>Expected Return Date</Label>
+                <Input
+                  type="date"
+                  disabled={editLineForm.noReturnDate}
+                  value={editLineForm.expectedReturnDate}
+                  onChange={(e) => setEditLineForm({ ...editLineForm, expectedReturnDate: e.target.value })}
+                />
+                <label className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editLineForm.noReturnDate}
+                    onChange={(e) => setEditLineForm({ ...editLineForm, noReturnDate: e.target.checked, expectedReturnDate: e.target.checked ? '' : editLineForm.expectedReturnDate })}
+                  />
+                  No Return Date (Permanent)
+                </label>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Changes automatically sync to Stock Management, Items Catalogue, Categories, and Reports.
+              </p>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setEditLineTarget(null)}>Cancel</Button>
+                <Button type="submit" disabled={savingEditLine}>{savingEditLine ? 'Saving...' : 'Save Changes'}</Button>
               </DialogFooter>
             </form>
           )}

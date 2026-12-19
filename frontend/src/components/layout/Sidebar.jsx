@@ -6,6 +6,7 @@ import {
   UserCircle,
   Bell,
   X,
+  AlertTriangle,
   LogOut,
   Package,
   Layers,
@@ -33,12 +34,12 @@ export const ADMIN_NAV_GROUPS = [
       { label: 'Inventory', path: '/admin/items', icon: Package },
       { label: 'Categories', path: '/admin/categories', icon: Tag },
       { label: 'Stock', path: '/admin/stock', icon: Layers },
+      { label: 'Low Stock', path: '/admin/low-stock', icon: AlertTriangle },
     ],
   },
   {
     group: 'Operations',
     items: [
-      { label: 'Asset Allocation', path: '/admin/allocations', icon: ArrowLeftRight },
       { label: 'Staff Inventory', path: '/admin/employees', icon: Users },
       { label: 'Maintenance & Damage', path: '/admin/maintenance', icon: Wrench },
       { label: 'Purchases', path: '/admin/purchases', icon: ShoppingCart },

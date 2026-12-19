@@ -215,7 +215,7 @@ model Employee {
   managerId                String?            @map("manager_id")
   firstName                String             @map("first_name")
   lastName                 String             @map("last_name")
-  email                    String             @unique
+  email                    String?            @unique
   phone                    String?
   personalEmail            String?            @map("personal_email")
   dateOfBirth              DateTime?          @map("date_of_birth")
@@ -445,8 +445,10 @@ model ItemCategory {
   code        String
   description String?
   parentId    String?  @map("parent_id")
-  isActive    Boolean  @default(true) @map("is_active")
-  createdAt   DateTime @default(now()) @map("created_at")
+  isActive             Boolean  @default(true) @map("is_active")
+  lowStockAlertEnabled Boolean  @default(false) @map("low_stock_alert_enabled")
+  lowStockThreshold    Int?     @map("low_stock_threshold")
+  createdAt            DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
   company  Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -540,6 +542,7 @@ model Supplier {
 model InventoryItem {
   id                  String   @id @default(cuid())
   companyId           String   @map("company_id")
+  itemCode            String?  @map("item_code")
   sku                 String
   barcode             String?
   name                String
@@ -558,8 +561,10 @@ model InventoryItem {
   gstRate             Decimal  @default(18) @map("gst_rate") @db.Decimal(5, 2)
   hsnCode             String?  @map("hsn_code")
   reorderLevel        Decimal  @default(5) @map("reorder_level") @db.Decimal(12, 3)
-  minStock            Decimal  @default(2) @map("min_stock") @db.Decimal(12, 3)
-  maxStock            Decimal  @default(100) @map("max_stock") @db.Decimal(12, 3)
+  minStock             Decimal  @default(2) @map("min_stock") @db.Decimal(12, 3)
+  maxStock             Decimal  @default(100) @map("max_stock") @db.Decimal(12, 3)
+  lowStockAlertEnabled Boolean? @map("low_stock_alert_enabled")
+  lowStockThreshold    Int?     @map("low_stock_threshold")
   preferredSupplierId String?  @map("preferred_supplier_id")
   defaultLocationId   String?  @map("default_location_id")
   isActive            Boolean  @default(true) @map("is_active")

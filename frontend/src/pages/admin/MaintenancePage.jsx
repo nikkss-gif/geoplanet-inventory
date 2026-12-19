@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Wrench, Plus, CheckCircle2, Search, RotateCcw, Pencil, Trash2 } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
 import { inventoryApi } from '@/api/services';
@@ -32,11 +33,14 @@ export function MaintenancePage() {
   const [records, setRecords] = useState([]);
   const [items, setItems] = useState([]);
   const [locations, setLocations] = useState([]);
+  const [itemEmpMap, setItemEmpMap] = useState({});
   const [statusFilter, setStatusFilter] = useState('');
   const [search, setSearch] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
+  const [itemSearch, setItemSearch] = useState('');
+  const [itemDropOpen, setItemDropOpen] = useState(false);
   const [maintInvoice, setMaintInvoice] = useState(DEFAULT_INVOICE_STATE);
   const [editing, setEditing] = useState(null);
 
@@ -52,11 +56,18 @@ export function MaintenancePage() {
 
   const load = async () => {
     try {
-      const [m, it, locs] = await Promise.all([
+      const [m, it, locs, issues] = await Promise.all([
         inventoryApi.listMaintenance({ repairStatus: statusFilter }),
         inventoryApi.listItems(),
         inventoryApi.listLocations(),
+        inventoryApi.listIssues().catch(() => []),
       ]);
+      const empMap = {};
+      (issues || []).forEach((iss) => {
+        if (!iss.employee) return;
+        (iss.lines || []).forEach((l) => { if (!empMap[l.itemId]) empMap[l.itemId] = iss.employee; });
+      });
+      setItemEmpMap(empMap);
       setRecords(m || []);
       setItems(it || []);
       setLocations(locs || []);
@@ -178,8 +189,7 @@ export function MaintenancePage() {
           <option value="NOT_REPAIRABLE">Not Repairable</option>
           <option value="SCRAPPED">Scrapped</option>
         </Select>
-        <div className="w-full sm:w-36"><Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} /></div>
-        <div className="w-full sm:w-36"><Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} /></div>
+        <div className="w-full sm:w-40"><Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} title="Date" /></div>
         {(search || statusFilter || dateFrom || dateTo) && (
           <Button size="sm" variant="ghost" onClick={() => { setSearch(''); setStatusFilter(''); setDateFrom(''); setDateTo(''); }}>
             <RotateCcw className="h-3.5 w-3.5" /> Reset
@@ -194,7 +204,7 @@ export function MaintenancePage() {
         <Card className="p-4"><p className="text-xs text-muted-foreground">Total Maintenance Cost</p><p className="mt-1 text-2xl font-bold">{formatCurrency(totalCost, currency)}</p></Card>
       </div>
 
-      {statusChart.length > 0 && (
+      {statusChart.length > 0 && totalCost > 0 && (
         <Card className="p-5 overflow-hidden">
           <div className="mb-2 flex items-center justify-between">
             <div>
@@ -228,7 +238,9 @@ export function MaintenancePage() {
             <thead className="bg-muted/40 text-muted-foreground">
               <tr>
                 <th className="px-4 py-3">ID</th>
-                <th className="px-4 py-3">Item &amp; Issue</th>
+                <th className="px-4 py-3 text-left">Item &amp; Issue</th>
+                <th className="px-4 py-3">Category</th>
+                <th className="px-4 py-3">Assigned Employee</th>
                 <th className="px-4 py-3">Cost</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Date</th>
@@ -239,9 +251,23 @@ export function MaintenancePage() {
               {pagedRecords.map((r) => (
                 <tr key={r.id} className="hover:bg-muted/20">
                   <td className="px-4 py-3 font-mono font-semibold text-[#0C7C49]">{r.ticketNo}</td>
-                  <td className="px-4 py-3">
-                    <p className="font-semibold text-foreground">{r.item?.name} (×{Number(r.quantity)})</p>
+                  <td className="px-4 py-3 text-left">
+                    <Link to={`/admin/items/${r.itemId}`} className="font-semibold text-foreground hover:text-[#0C7C49] hover:underline">
+                      {r.item?.name} (×{Number(r.quantity)})
+                    </Link>
                     <p className="text-[11px] text-muted-foreground">{r.issueDescription}</p>
+                  </td>
+                  <td className="px-4 py-3 text-muted-foreground">
+                    {items.find((i) => i.id === r.itemId)?.category?.name || 'Other'}
+                  </td>
+                  <td className="px-4 py-3">
+                    {itemEmpMap[r.itemId] ? (
+                      <Link to={`/admin/employees/${itemEmpMap[r.itemId].id}`} className="text-[#0C7C49] hover:underline font-medium">
+                        {itemEmpMap[r.itemId].firstName} {itemEmpMap[r.itemId].lastName}
+                      </Link>
+                    ) : (
+                      <span className="text-muted-foreground">In Store</span>
+                    )}
                   </td>
                   <td className="px-4 py-3 font-semibold tabular-nums">
                     {Number(r.actualCost) > 0
@@ -273,6 +299,7 @@ export function MaintenancePage() {
                       title="Edit Ticket"
                       onClick={() => {
                         setEditing(r);
+                        setItemSearch(r.item?.name || '');
                         setForm({
                           itemId: r.itemId,
                           locationId: r.locationId,
@@ -313,10 +340,52 @@ export function MaintenancePage() {
           <DialogHeader><DialogTitle>Log Damaged Asset / Repair Request</DialogTitle></DialogHeader>
           <form onSubmit={handleCreate} className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div><Label>Item *</Label><Select value={form.itemId} onChange={(e) => setForm({ ...form, itemId: e.target.value })}>{items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</Select></div>
+              <div className="relative">
+                <Label>Item *</Label>
+                <Input
+                  value={itemSearch}
+                  onFocus={() => setItemDropOpen(true)}
+                  onBlur={() => setTimeout(() => setItemDropOpen(false), 150)}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setItemSearch(v);
+                    setItemDropOpen(true);
+                    if (!v) setForm({ ...form, itemId: '' });
+                  }}
+                  placeholder="Type item name or SKU..."
+                  required={!form.itemId}
+                />
+                {itemDropOpen && (
+                  <div className="absolute z-50 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-border bg-card shadow-lg">
+                    {items
+                      .filter((i) => !itemSearch || `${i.name} ${i.sku || ''}`.toLowerCase().includes(itemSearch.toLowerCase()))
+                      .slice(0, 30)
+                      .map((i) => (
+                        <button
+                          key={i.id}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setForm({ ...form, itemId: i.id });
+                            setItemSearch(i.name);
+                            setItemDropOpen(false);
+                          }}
+                          className={`w-full px-3 py-2 text-left text-xs hover:bg-muted/60 flex items-center justify-between gap-2 ${form.itemId === i.id ? 'bg-primary/10 font-medium text-primary' : ''}`}
+                        >
+                          <span className="truncate">{i.name}</span>
+                          {i.sku && <span className="text-[11px] text-muted-foreground shrink-0">{i.sku}</span>}
+                        </button>
+                      ))}
+                    {items.filter((i) => !itemSearch || `${i.name} ${i.sku || ''}`.toLowerCase().includes(itemSearch.toLowerCase())).length === 0 && (
+                      <div className="px-3 py-2 text-xs text-muted-foreground">No matching items</div>
+                    )}
+                  </div>
+                )}
+              </div>
               <div><Label>Store *</Label><Select value={form.locationId} onChange={(e) => setForm({ ...form, locationId: e.target.value })}>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></div>
               <div><Label>Quantity *</Label><Input type="number" min="1" max="1000" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} required /></div>
               <div><Label>Estimated Cost ({currency})</Label><Input type="number" step="0.01" min="0" max="10000000" value={form.estimatedCost} onChange={(e) => setForm({ ...form, estimatedCost: e.target.value })} /></div>
+              <div><Label>Repair Date</Label><Input type="date" value={form.reportedAt || ''} onChange={(e) => setForm({ ...form, reportedAt: e.target.value })} /></div>
             </div>
             <div><Label>Service Vendor</Label><Input value={form.vendorName} onChange={(e) => setForm({ ...form, vendorName: e.target.value })} placeholder="Repair vendor or internal technician" maxLength={100} /></div>
             <div><Label>Issue Description *</Label><Input value={form.issueDescription} onChange={(e) => setForm({ ...form, issueDescription: e.target.value })} placeholder="Describe damage or repair needed" minLength={3} maxLength={250} required /></div>
